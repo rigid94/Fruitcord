@@ -1,5 +1,6 @@
 # make            build/discord.elf (needs phoned running on the console)
 # make release    build/install-discord.elf
+# make dist       build/fruitcord.elf: the same installer under the name a GitHub release carries
 # make send PS5=<console ip>
 # make test       the PC tests (no network, no console)
 # make live       PC checks against Discord's real servers that need no account (TLS, certificates, the gateway's hello)
@@ -87,4 +88,8 @@ test: $(addprefix $(HB)/,$(TESTS))
 ta:
 	sh tools/mkta.sh
 
-.PHONY: live test ta voice-libs
+# the installer under the name the releases and the store's mirrors.json use
+dist: release
+	cp $(B)/install-$(APP).elf $(B)/fruitcord.elf
+
+.PHONY: live test ta voice-libs dist

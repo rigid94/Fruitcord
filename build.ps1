@@ -1,6 +1,7 @@
 # build.ps1 [make arguments] - run make for this app in Docker (clang + the PS5 payload SDK v0.50).
 #   .\build.ps1                 build\discord.elf
 #   .\build.ps1 release         build\install-discord.elf
+#   .\build.ps1 dist            build\fruitcord.elf, the file attached to a release
 #   .\build.ps1 test            the PC tests
 #   .\build.ps1 send PS5=<ip>   send build\discord.elf to the console's ELF loader
 # Docker Desktop must be running. The app builds against FruitBasket's SDK: clone FruitBasket v0.2.9 next to this

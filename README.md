@@ -131,11 +131,11 @@ Channel there.
 
 From the phone: open FruitBasket, find Fruitcord and install it.
 
-By hand: download `install-discord.elf` from this repository's
+By hand: download `fruitcord.elf` from this repository's
 [releases](../../releases/latest) and send it to the console's ELF loader (port 9021), for example with
 FruitBasket's own tool:
 
-    python sdk/tools/send.py <console ip> install-discord.elf
+    python sdk/tools/send.py <console ip> fruitcord.elf
 
 It installs into `/data/fruitbasket/apps/discord/` and starts. Fruitcord then shows on the phone's home screen.
 
@@ -194,7 +194,7 @@ Fruitcord builds against the SDK in FruitBasket's source. Clone it next to this 
 
 (or point `FRUITBASKET` at a clone somewhere else). Then `build.ps1` (Windows, Docker Desktop) or `make` inside the
 image from `Dockerfile`: `make` builds `build/discord.elf`,
-`make release` the installer, `make test` the PC tests (a fake Discord on 127.0.0.1, no bot needed), `make live` the
+`make release` the installer (`make dist` names it `fruitcord.elf`, the file attached to a release), `make test` the PC tests (a fake Discord on 127.0.0.1, no bot needed), `make live` the
 checks against Discord's real servers that need no token (TLS and certificates).
 
 Voice needs libraries that are not in this repository. `tools/voice-libs.sh` fetches and builds them (for the PS5 and
