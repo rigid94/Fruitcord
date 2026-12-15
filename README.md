@@ -200,6 +200,10 @@ checks against Discord's real servers that need no token (TLS and certificates).
 Voice needs libraries that are not in this repository. `tools/voice-libs.sh` fetches and builds them (for the PS5 and
 for the PC tests) into `build/voice/`; `make` runs it when they are missing. It takes a while the first time.
 
+## Credits
+
+Fruitcord is made by [rigid94](https://github.com/rigid94).
+
 ## Licenses
 
 Fruitcord is GPLv3 like FruitBasket ([LICENSE](LICENSE)). It carries BearSSL (MIT, `vendor/bearssl/LICENSE.txt`) for TLS and
