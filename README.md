@@ -1,11 +1,15 @@
 # Fruitcord
 
+<p align="center"><img src="icon.png" width="128" alt="The Fruitcord logo"></p>
+
 An unofficial Discord client for the phone in GTA VI, built as a [FruitBasket](https://github.com/hadobedo/FruitBasket) app
 for a jailbroken PS5. It signs in as a Discord bot that you make. On the in-game phone you read the servers the bot
 is in, write and reply with the console keyboard, and get a toast in the game when someone writes to the bot or
 mentions it or you.
 
 Fruitcord is not made by, endorsed by or connected to Discord Inc.
+
+![Fruitcord's Settings page on the phone in GTA VI](docs/settings.jpg)
 
 ## Read this first: it is a bot, not your account
 
