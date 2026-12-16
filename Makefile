@@ -22,9 +22,12 @@ APP_LIBS := build/libbearssl.a $(call vlibs,ps5) -lSceNet -lSceRandom -lc++ -lc+
 # FruitBasket's source (its SDK builds the app): a clone next to this folder, or FRUITBASKET=/path/to/FruitBasket
 FRUITBASKET ?= ../FruitBasket
 ifeq ($(wildcard $(FRUITBASKET)/sdk/app.mk),)
-$(error FruitBasket not found at $(FRUITBASKET): git clone --branch v0.2.9 https://github.com/hadobedo/FruitBasket next to this folder, or set FRUITBASKET=)
+$(error FruitBasket not found at $(FRUITBASKET): git clone --branch v0.3.0 https://github.com/hadobedo/FruitBasket next to this folder, or set FRUITBASKET=)
 endif
 export FRUITBASKET
+# the PC tests (the SDK's own "make test" is for a single test.c: APP_TEST hands the target to the rules below)
+TESTS := test_json test_text test_model test_rest test_pic test_gateway test_voice test_app
+APP_TEST := $(addprefix build/host/,$(TESTS))
 include $(FRUITBASKET)/sdk/app.mk
 
 HDRS := net/net.h net/trust_anchors.h $(wildcard discord/*.h setup/*.h voice/*.h)
@@ -68,7 +71,6 @@ live: $(HB)/live_tls
 	$(HB)/live_tls
 
 # the tests: built with the address and undefined-behavior sanitizers, against a fake server on 127.0.0.1 (tests/fake_discord.c)
-TESTS := test_json test_text test_model test_rest test_pic test_gateway test_voice test_app
 SAN ?= -fsanitize=address,undefined -fno-omit-frame-pointer
 T_HDRS := $(HDRS) $(wildcard tests/*.h)
 $(HB)/test_json: tests/test_json.c discord/json.c

@@ -197,7 +197,7 @@ channel).
 
 Fruitcord builds against the SDK in FruitBasket's source. Clone it next to this folder:
 
-    git clone --branch v0.2.9 https://github.com/hadobedo/FruitBasket
+    git clone --branch v0.3.0 https://github.com/hadobedo/FruitBasket
 
 (or point `FRUITBASKET` at a clone somewhere else). Then `build.ps1` (Windows, Docker Desktop) or `make` inside the
 image from `Dockerfile`: `make` builds `build/discord.elf`,

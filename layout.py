@@ -43,7 +43,7 @@ TABS = [('Servers', 'apps'), ('Messages', 'home')]
 PARENT = {PG_CHANNELS: PG_SERVERS, PG_MESSAGES: PG_CHANNELS, PG_MESSAGE: PG_MESSAGES, PG_SETTINGS: UP, PG_VOICE: PG_CHANNELS,
           PG_SOUNDS: PG_VOICE, PG_QUICK: PG_MESSAGES, PG_REACT: PG_MESSAGE, PG_MEMBERS: PG_CHANNELS, PG_PERSON: PG_VOICE, PG_PICTURE: PG_MESSAGE}
 
-app = App(name='Fruitcord', slug='discord', glyph='APP_ICON_TEXT_MESSENGER_SMALL', icon='icon.png', version='0.9', author='fruitcord',
+app = App(name='Fruitcord', slug='discord', glyph='APP_ICON_TEXT_MESSENGER_SMALL', icon='icon.png', version='1.0', author='fruitcord',
           description='Unofficial Discord client: a bot of yours reads and writes from the phone',
           parents=PARENT, **look.app_args(tabs=len(TABS)))
 
