@@ -861,7 +861,7 @@ static void *toaster(void *arg) {
 // session id (VOICE_STATE_UPDATE) and a voice server (VOICE_SERVER_UPDATE); the worker starts voice/voice.c with them.
 static struct {                                    // (g_mu)
     vc *v; snow guild, chan; char name[DC_NAME];   // chan 0: not in a voice channel (v may still be ending)
-    char session[100], token[160], endpoint[160];
+    char session[100], token[160], endpoint[320];
     int state, ended, fresh;                       // state: VC_*; fresh: session and server are new, (re)connect
     int mute, gate;                                // the microphone: off; open only over this loudness (0: always)
     // a lost connection: the bot leaves the channel and joins again. rejoin: 1 waiting to leave, 2 left (waiting for
@@ -903,7 +903,7 @@ static void voice_join(snow guild, const dc_channel *c) {   // (g_mu held) Cross
     phone_log("voice: asking to join a channel");
 }
 static void voice_event(unsigned epoch, int server, const char *d, size_t n) {   // the gateway's two answers
-    char session[100] = "", token[160] = "", endpoint[160] = "", k[24]; snow guild = 0, chan = 0, user = 0;
+    char session[100] = "", token[160] = "", endpoint[320] = "", k[24]; snow guild = 0, chan = 0, user = 0;
     js j; js_init(&j, d, n);
     if (js_obj(&j)) while (js_key(&j, k, sizeof k)) {
         if (!strcmp(k, "guild_id")) guild = js_id(&j); else if (!strcmp(k, "channel_id")) chan = js_id(&j);

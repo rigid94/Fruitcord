@@ -20,6 +20,7 @@ static int g_listen = -1, g_fd = -1, g_udp = -1, g_udp_port, g_xonly, g_mode, g_
 static struct sockaddr_in g_peer;
 static uint8_t g_key[32];
 static fv_stats g_st;
+static char g_route[200];
 static OpusDecoder *g_dec; static OpusEncoder *g_enc;
 static uint32_t g_ctr;
 
@@ -65,6 +66,11 @@ static void *serve(void *arg) {
         req[rn] = 0;
         char *k = strstr(req, "Sec-WebSocket-Key: "), cat[128], acc[64], out[256]; unsigned char sha[20]; unsigned sl = 0;
         if (!k) { close(fd); continue; }
+        char tg[300] = ""; sscanf(req, "GET %299s", tg); size_t rl = strlen(g_route);
+        pthread_mutex_lock(&g_mu); snprintf(g_st.target, sizeof g_st.target, "%s", tg);
+        int no = rl && (strncmp(tg, g_route, rl) || tg[rl] != '?'); if (no) g_st.refused++;
+        pthread_mutex_unlock(&g_mu);
+        if (no) { const char *nf = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"; send_all(fd, nf, strlen(nf)); close(fd); continue; }
         k += 19; *strchr(k, '\r') = 0; snprintf(cat, sizeof cat, "%s258EAFA5-E914-47DA-95CA-C5AB0DC85B11", k);
         EVP_Digest(cat, strlen(cat), sha, &sl, EVP_sha1(), NULL); net_base64(sha, 20, acc);
         snprintf(out, sizeof out, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n", acc);
@@ -148,6 +154,7 @@ void fv_tone(unsigned ssrc, unsigned seq, int ext) {
     if (pn > 0 && g_have_peer) sendto(g_udp, pkt, (size_t)pn, 0, (struct sockaddr *)&g_peer, sizeof g_peer);
     pthread_mutex_unlock(&g_mu);
 }
+void fv_route(const char *route) { pthread_mutex_lock(&g_mu); snprintf(g_route, sizeof g_route, "%s", route ? route : ""); pthread_mutex_unlock(&g_mu); }
 void fv_close(int code) {
     uint8_t b[2] = {(uint8_t)(code >> 8), (uint8_t)code};
     pthread_mutex_lock(&g_mu); frame(g_fd, 8, b, 2); if (g_fd >= 0) shutdown(g_fd, SHUT_RDWR); pthread_mutex_unlock(&g_mu);

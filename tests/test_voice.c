@@ -31,13 +31,16 @@ static void connection(int xchacha_only) {
     fv_stats s; vc_stats vs; vc_join j; memset(&j, 0, sizeof j);
     int port = fv_start(xchacha_only); CHECK(port > 0);
     vc_endpoint_test(0, port);
-    snprintf(j.endpoint, sizeof j.endpoint, "127.0.0.1:443"); snprintf(j.token, sizeof j.token, "voice-token-1"); snprintf(j.session, sizeof j.session, "session-abc");
+    // Discord's voice servers sit behind a route since December 2026; the second run joins the way it gives the address now
+    fv_route(xchacha_only ? "/route-0123456789abcdef" : NULL);
+    snprintf(j.endpoint, sizeof j.endpoint, "%s", xchacha_only ? "127.0.0.1:443/route-0123456789abcdef" : "127.0.0.1:443"); snprintf(j.token, sizeof j.token, "voice-token-1"); snprintf(j.session, sizeof j.session, "session-abc");
     j.guild = 100; j.channel = 200; j.user = 7;
     vc_cb cb = { st, lg, play, mic };
     g_state = -1; g_play_calls = 0; g_play_peak = 0; g_mic_on = 0; g_mic_n = 0; g_log[0] = 0;
     vc *v = vc_start(&j, &cb, NULL); CHECK(v != NULL);
     CHECK(wait_for(&g_state, VC_LIVE, 5000));
     fv_get(&s);
+    CHECK_STR(s.target, xchacha_only ? "/route-0123456789abcdef?v=8" : "/?v=8"); CHECK_INT(s.refused, 0);
     CHECK(strstr(s.identify, "\"server_id\":\"100\"") && strstr(s.identify, "\"user_id\":\"7\"") && strstr(s.identify, "\"session_id\":\"session-abc\""));
     CHECK(strstr(s.identify, "\"token\":\"voice-token-1\"") && strstr(s.identify, "\"max_dave_protocol_version\":1"));
     CHECK(strstr(s.select, "\"protocol\":\"udp\"") && strstr(s.select, "\"address\":\"127.0.0.1\""));
@@ -82,11 +85,27 @@ static void connection(int xchacha_only) {
     fv_close(xchacha_only ? 4006 : 4014);
     CHECK(wait_for(&g_state, xchacha_only ? VC_LOST : VC_ENDED, 3000));
     pthread_mutex_lock(&g_lmu); CHECK_STR(g_why, xchacha_only ? "the voice session ran out" : "disconnected from the channel"); CHECK(strstr(g_log, "voice: connected (") != NULL);
-    CHECK(!strstr(g_log, "voice-token-1") && !strstr(g_log, "session-abc")); pthread_mutex_unlock(&g_lmu);
-    vc_stop(v);
+    CHECK(!strstr(g_log, "voice-token-1") && !strstr(g_log, "session-abc") && !strstr(g_log, "route-0123456789abcdef")); pthread_mutex_unlock(&g_lmu);
+    vc_stop(v); fv_route(NULL);
+}
+
+// the address Discord gives for a voice server, in every form seen
+static void endpoints(void) {
+    char h[64], t[64]; int p;
+    p = 0; CHECK_INT(vc_endpoint_parse("c-atl01-ab12.discord.media", h, sizeof h, &p, t, sizeof t), 0); CHECK_STR(h, "c-atl01-ab12.discord.media"); CHECK_INT(p, 443); CHECK_STR(t, "/?v=8");
+    p = 0; CHECK_INT(vc_endpoint_parse("c-atl01-ab12.discord.media:2087", h, sizeof h, &p, t, sizeof t), 0); CHECK_STR(h, "c-atl01-ab12.discord.media"); CHECK_INT(p, 2087); CHECK_STR(t, "/?v=8");
+    p = 0; CHECK_INT(vc_endpoint_parse("c-atl01-ab12.discord.media:443/9f3c", h, sizeof h, &p, t, sizeof t), 0); CHECK_STR(h, "c-atl01-ab12.discord.media"); CHECK_INT(p, 443); CHECK_STR(t, "/9f3c?v=8");
+    p = 0; CHECK_INT(vc_endpoint_parse("c-atl01-ab12.discord.media/9f3c/x", h, sizeof h, &p, t, sizeof t), 0); CHECK_INT(p, 443); CHECK_STR(t, "/9f3c/x?v=8");
+    p = 0; CHECK_INT(vc_endpoint_parse("wss://voice.example:8443/r?k=1#frag", h, sizeof h, &p, t, sizeof t), 0); CHECK_STR(h, "voice.example"); CHECK_INT(p, 8443); CHECK_STR(t, "/r?k=1&v=8");
+    p = 0; CHECK_INT(vc_endpoint_parse("voice.example:443/", h, sizeof h, &p, t, sizeof t), 0); CHECK_STR(t, "/?v=8");
+    CHECK_INT(vc_endpoint_parse("", h, sizeof h, &p, t, sizeof t), -1); CHECK_INT(vc_endpoint_parse(":443/abc", h, sizeof h, &p, t, sizeof t), -1);
+    CHECK_INT(vc_endpoint_parse("voice.example:0", h, sizeof h, &p, t, sizeof t), -1); CHECK_INT(vc_endpoint_parse("voice.example:99999", h, sizeof h, &p, t, sizeof t), -1);
+    CHECK_INT(vc_endpoint_parse("voice.example:443/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", h, sizeof h, &p, t, sizeof t), -1);   // too long for t: refused, not cut
+    char big[80]; memset(big, 'a', 79); big[79] = 0; CHECK_INT(vc_endpoint_parse(big, h, sizeof h, &p, t, sizeof t), -1);
 }
 
 int main(void) {
+    endpoints();
     // HChaCha20, the test vector of draft-irtf-cfrg-xchacha section 2.2.1
     uint8_t key[32], nonce[16] = {0, 0, 0, 9, 0, 0, 0, 0x4a, 0, 0, 0, 0, 0x31, 0x41, 0x59, 0x27}, sub[32];
     static const uint8_t want[32] = {0x82, 0x41, 0x3b, 0x42, 0x27, 0xb2, 0x7b, 0xfe, 0xd3, 0x0e, 0x42, 0x50, 0x8a, 0x87, 0x7d, 0x73,

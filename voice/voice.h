@@ -9,7 +9,7 @@
 enum { VC_CONNECTING, VC_LIVE, VC_ENDED, VC_LOST };   // ENDED, LOST: the threads are finishing; why says what happened.
                                                // LOST: the connection failed (joining again may work); ENDED: it is over
 typedef struct {
-    char endpoint[160], token[160], session[100];   // endpoint: "host" or "host:port", no scheme
+    char endpoint[320], token[160], session[100];   // endpoint: as Discord gives it: "host", "host:port" or "host:port/route"
     uint64_t guild, channel, user;                   // user: the bot's own id
 } vc_join;
 typedef struct {
@@ -32,6 +32,10 @@ void vc_mute(vc *v, int on);                  // 1: nothing from the microphone 
 // for 300 ms after (voice activation)
 void vc_gate(vc *v, int level);
 int vc_talking(vc *v, uint64_t *users, int max);   // the users whose sound is playing right now; returns how many
+// A voice server address from Discord taken apart: "host[:port][/route][?query]", with or without "wss://" in front.
+// target: what to ask the server for, the route kept (Discord answers 404 without it) and the gateway version added.
+// 0, or -1 when it has no host or does not fit.
+int vc_endpoint_parse(const char *endpoint, char *host, size_t host_n, int *port, char *target, size_t target_n);
 void vc_endpoint_test(int tls, int port);     // tests: plain WebSocket and this port whatever the endpoint says (0, 0: back to normal)
 const char *vc_selftest(void);                // the libraries on this machine: "" when all is well, else what failed
 

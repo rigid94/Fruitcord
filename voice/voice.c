@@ -120,6 +120,18 @@ struct vc {
 };
 static int g_test_tls, g_test_port;
 void vc_endpoint_test(int tls, int port) { g_test_tls = tls; g_test_port = port; }
+int vc_endpoint_parse(const char *ep, char *host, size_t host_n, int *port, char *target, size_t target_n) {
+    const char *p = strstr(ep, "://"); p = p ? p + 3 : ep;
+    size_t hl = strcspn(p, ":/?#"); const char *q = p + hl; int pt = 443;
+    if (!hl || hl >= host_n) return -1;
+    memcpy(host, p, hl); host[hl] = 0;
+    if (*q == ':') { pt = atoi(q + 1); q += 1 + strspn(q + 1, "0123456789"); if (pt <= 0 || pt > 65535) return -1; }
+    size_t rl = strcspn(q, "#");                      // the route and its query, if any
+    int has_q = memchr(q, '?', rl) != NULL;
+    int n = snprintf(target, target_n, "%s%.*s%sv=8", *q == '/' ? "" : "/", (int)rl, q, has_q ? "&" : "?");
+    if (n < 0 || (size_t)n >= target_n) return -1;
+    *port = pt; return 0;
+}
 
 static double mono(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec / 1e9; }
 static void vlog(vc *v, const char *fmt, ...) {
@@ -501,12 +513,16 @@ static int session(vc *v, ws *w, char *why, size_t wn) {
     }
 }
 static void *run_ctl(void *arg) {
-    vc *v = arg; char why[200] = "", host[160]; int port = 443, tls = 1, err = 0, r = -2;
-    snprintf(host, sizeof host, "%s", v->j.endpoint);
-    char *c = strrchr(host, ':'); if (c) { port = atoi(c + 1); *c = 0; }
+    vc *v = arg; char why[200] = "", host[200], target[400]; int port = 443, tls = 1, err = 0, r = -2;
+    int bad = vc_endpoint_parse(v->j.endpoint, host, sizeof host, &port, target, sizeof target);
     if (g_test_port) { port = g_test_port; tls = g_test_tls; }
     if (v->cb.state) v->cb.state(v->ctx, VC_CONNECTING, "");
-    ws *w = ws_open(host, port, tls, "/?v=8", NULL, 15000, &err, why, sizeof why);
+    ws *w = NULL;
+    if (bad) snprintf(why, sizeof why, "the voice server's address can't be read (%d bytes)", (int)strlen(v->j.endpoint));
+    else {
+        if (strlen(target) > 5) vlog(v, "voice: the server's address has a route (%d bytes), kept", (int)strlen(target) - 5);
+        w = ws_open(host, port, tls, target, NULL, 15000, &err, why, sizeof why);
+    }
     if (w) { r = session(v, w, why, sizeof why); ws_close(w, 1000); }
     if (v->stop) r = 0;
     v->stop = 1;
