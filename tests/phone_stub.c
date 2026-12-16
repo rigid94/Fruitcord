@@ -114,11 +114,14 @@ const char *stub_toast_body(int i) { int n = stub_toasts(); if (i < 0) i = n - 1
 void stub_toast_result(int r) { pthread_mutex_lock(&g_tmu); g_toast_result = r; pthread_mutex_unlock(&g_tmu); }
 
 // ---- sound: what the app writes is counted, not played
-static int g_audio_open, g_audio_frames;
+static int g_audio_open, g_audio_frames, g_audio_peak;
 uint32_t phone_host_caps(void) { return 0x100; }   // PH_CAP_AUDIO
 int phone_audio_open(unsigned flags) { (void)flags; g_audio_open = 1; return 5; }
-int phone_audio_write(int h, const int16_t *pcm, unsigned frames) { (void)pcm; if (h != 5 || !g_audio_open) return -1; __atomic_add_fetch(&g_audio_frames, (int)frames, __ATOMIC_SEQ_CST); return (int)frames; }
+int phone_audio_write(int h, const int16_t *pcm, unsigned frames) { if (h != 5 || !g_audio_open) return -1;
+    for (unsigned i = 0; i < frames * 2; i++) { int a = pcm[i] < 0 ? -pcm[i] : pcm[i]; if (a > __atomic_load_n(&g_audio_peak, __ATOMIC_SEQ_CST)) __atomic_store_n(&g_audio_peak, a, __ATOMIC_SEQ_CST); }
+    __atomic_add_fetch(&g_audio_frames, (int)frames, __ATOMIC_SEQ_CST); return (int)frames; }
 int phone_audio_pause(int h, int paused) { (void)h; (void)paused; return 0; }
 int phone_audio_close(int h) { (void)h; g_audio_open = 0; return 0; }
 int stub_audio_open(void) { return g_audio_open; }
+int stub_audio_peak(int reset) { return reset ? __atomic_exchange_n(&g_audio_peak, 0, __ATOMIC_SEQ_CST) : __atomic_load_n(&g_audio_peak, __ATOMIC_SEQ_CST); }
 int stub_audio_frames(void) { return __atomic_load_n(&g_audio_frames, __ATOMIC_SEQ_CST); }

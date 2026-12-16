@@ -9,17 +9,17 @@ sessions).
 
 Values (set by app.c):
   TEXT(0) what's open (the server, the channel): the nav bar's title on pages 2 and 3
-  TEXT(1) the status line (loading, errors, where the other rows are): pinned over the tab bar on pages 0-3 (in the
+  TEXT(1) the status line (loading, errors, where the other rows are): pinned over the tab bar on the list pages (in the
           page it scrolls away: the list keeps the focused row in view), in the page on 4 and 5
-  pages 0-3: the texts of ROW_TEXTS hold the rows, ROWS_PER to a text, a row three lines (its title, a gray second
+  the list pages: the texts of ROW_TEXTS hold the rows, ROWS_PER to a text, a row three lines (its title, a gray second
              line, a blank one: "~n~ ~n~" between rows)
   TEXT(2) page 4: who wrote the message and when; page 5: how to sign in. TEXT(4)..(8) page 4: the text, in five pieces
   TEXT(9) page 5: the bot
   INT(0)  1 while the bot may write in the open channel (page 3: Write a message shows; page 4: Reply is gray otherwise)
-  INT(1)  pages 0-3: the rows filled (1..ROWS; the rows past it are hidden)
+  INT(1)  the list pages: the rows filled (1..ROWS; the rows past it are hidden)
   INT(2)  1 on the list pages (Left / Right on a row page the list)
-  INT(4)  page 9: 1 while the message is the bot's own (Edit, Delete)   INT(5)  page 9: 1 while it has a picture
-  page 10: TEXT(4) who messages are posted as, TEXT(5) where camera photos share themselves to"""
+  INT(4)  page 10: 1 while the message is the bot's own (Edit, Delete)   INT(5)  page 10: 1 while it has a picture
+  page 11: TEXT(4) who messages are posted as, TEXT(5) where camera photos share themselves to"""
 import os, sys
 sys.path.insert(0, os.path.join(os.environ.get('FRUITBASKET') or
                                 os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'FruitBasket'), 'sdk', 'layout'))
@@ -33,17 +33,17 @@ ROW_H = 3 * LINE               # a row: title, second line, a blank line (texts 
 ROW_TEXTS = (2, 4, 5, 6, 7, 8, 9)   # (not 3: the game cuts that one short)
 ROWS_PER = 3                   # rows to a text (a text is 511 bytes: app.c cuts a row to fit)
 ROWS = len(ROW_TEXTS) * ROWS_PER    # app.c ROWS
-PG_SERVERS, PG_DMS, PG_CHANNELS, PG_MESSAGES, PG_VOICE, PG_SOUNDS, PG_QUICK, PG_REACT, PG_MEMBERS, PG_MESSAGE, PG_SETTINGS, PG_PICTURE = range(12)
-LIST_PAGES = tuple(range(PG_SERVERS, PG_MEMBERS + 1))   # (a screen shared by pages: a run of them)
+PG_SERVERS, PG_DMS, PG_CHANNELS, PG_MESSAGES, PG_VOICE, PG_SOUNDS, PG_QUICK, PG_REACT, PG_MEMBERS, PG_PERSON, PG_MESSAGE, PG_SETTINGS, PG_PICTURE = range(13)
+LIST_PAGES = tuple(range(PG_SERVERS, PG_PERSON + 1))   # (a screen shared by pages: a run of them)
 TITLES = {PG_SERVERS: 'Servers', PG_DMS: 'Direct Messages', PG_CHANNELS: 'Channels', PG_MESSAGES: 'Messages',
           PG_MESSAGE: 'Message', PG_SETTINGS: 'Settings', PG_VOICE: 'Voice', PG_SOUNDS: 'Soundboard', PG_QUICK: 'Quick reply',
-          PG_REACT: 'React', PG_MEMBERS: 'People', PG_PICTURE: 'Picture'}
+          PG_REACT: 'React', PG_MEMBERS: 'People', PG_PERSON: 'In the channel', PG_PICTURE: 'Picture'}
 TABS = [('Servers', 'apps'), ('Messages', 'home')]
 # Circle: a message -> its channel -> the server's channels -> Servers (from a DM app.c goes on to Direct Messages)
 PARENT = {PG_CHANNELS: PG_SERVERS, PG_MESSAGES: PG_CHANNELS, PG_MESSAGE: PG_MESSAGES, PG_SETTINGS: UP, PG_VOICE: PG_CHANNELS,
-          PG_SOUNDS: PG_VOICE, PG_QUICK: PG_MESSAGES, PG_REACT: PG_MESSAGE, PG_MEMBERS: PG_CHANNELS, PG_PICTURE: PG_MESSAGE}
+          PG_SOUNDS: PG_VOICE, PG_QUICK: PG_MESSAGES, PG_REACT: PG_MESSAGE, PG_MEMBERS: PG_CHANNELS, PG_PERSON: PG_VOICE, PG_PICTURE: PG_MESSAGE}
 
-app = App(name='Fruitcord', slug='discord', glyph='APP_ICON_TEXT_MESSENGER_SMALL', icon='icon.png', version='0.6.1', author='fruitcord',
+app = App(name='Fruitcord', slug='discord', glyph='APP_ICON_TEXT_MESSENGER_SMALL', icon='icon.png', version='0.7', author='fruitcord',
           description='Unofficial Discord client: a bot of yours reads and writes from the phone',
           parents=PARENT, **look.app_args(tabs=len(TABS)))
 
@@ -132,6 +132,8 @@ def quick(): return list_page()
 def react(): return list_page()
 @app.page(PG_MEMBERS)
 def members(): return list_page()
+@app.page(PG_PERSON)
+def person(): return list_page()
 
 def text_panel(name, texts):
     """A block of wrapped text, focusable in a navigable of its own so the page scrolls down to it."""

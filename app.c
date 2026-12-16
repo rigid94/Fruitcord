@@ -34,8 +34,8 @@
 #include "voice.h"
 #include "mic.h"
 
-enum { PG_SERVERS, PG_DMS, PG_CHANNELS, PG_MESSAGES, PG_VOICE, PG_SOUNDS, PG_QUICK, PG_REACT, PG_MEMBERS, PG_MESSAGE, PG_SETTINGS, PG_PICTURE, PG_COUNT };   // layout.py's pages
-#define LISTP(p) ((p) <= PG_MEMBERS)   // the pages that are rows (layout.py LIST_PAGES)
+enum { PG_SERVERS, PG_DMS, PG_CHANNELS, PG_MESSAGES, PG_VOICE, PG_SOUNDS, PG_QUICK, PG_REACT, PG_MEMBERS, PG_PERSON, PG_MESSAGE, PG_SETTINGS, PG_PICTURE, PG_COUNT };   // layout.py's pages
+#define LISTP(p) ((p) <= PG_PERSON)   // the pages that are rows (layout.py LIST_PAGES)
 enum { TX_HEAD = 0, TX_STATUS = 1, TX_TITLE = 2, TX_BODY = 4 /* 4..8 */, TX_ACCOUNT = 9, TX_POSTAS = 4, TX_SHARE = 5 };  // its texts (the last two: Settings)
 enum { IN_CAN_SEND = 0, IN_ROWS = 1, IN_LIST = 2, IN_MINE = 4, IN_PIC = 5 };                                          // its ints
 #define BODY_PARTS 5
@@ -85,6 +85,12 @@ static uint8_t g_pic_data[DC_PIC_BYTES], g_pic_blank[DC_PIC_BYTES]; static int g
 #define VMEMBERS 96
 static dc_vstate g_vm[VMEMBERS]; static int g_nvm;             // who is in the servers' voice channels (the gateway tells)
 static dc_sound *g_sounds; static int g_nsounds, g_sounds_st;  // the soundboard: the server's sounds, then Discord's
+// Somebody in the voice channel, opened from their row: how loud they are for us, a message to them. volume.txt keeps
+// the choices, a line "<user id> <percent> <1: not heard>" each (only people changed from 100).
+#define VOLS 64
+#define VOL_STEP 10
+static struct { snow user; int pct, mute; } g_vol[VOLS]; static int g_nvol;
+static struct { snow user; char name[44]; } g_person;
 static dc_member *g_members; static int g_nmembers, g_members_st;   // people found in the open server
 #define QUICKS 21
 static char g_quick[QUICKS][100]; static int g_nquick;         // quick replies (quick.txt, a line each)
@@ -161,9 +167,28 @@ static void share_save(void) {
     char b[100] = ""; pthread_mutex_lock(&g_mu); if (g_share.chan) snprintf(b, sizeof b, "%llu %s\n", (unsigned long long)g_share.chan, g_share.name); pthread_mutex_unlock(&g_mu);
     file_save("share.txt", b);
 }
+static int vol_at(snow user) { for (int i = 0; i < g_nvol; i++) if (g_vol[i].user == user) return i; return -1; }   // (g_mu held)
+static void vol_get(snow user, int *pct, int *mute) { int i = vol_at(user); *pct = i < 0 ? 100 : g_vol[i].pct; *mute = i < 0 ? 0 : g_vol[i].mute; }
+static void vol_set(snow user, int pct, int mute) {   // (g_mu held) and the voice connection hears of it
+    int i = vol_at(user); pct = pct < 0 ? 0 : pct > 200 ? 200 : pct;
+    if (pct == 100 && !mute) { if (i >= 0) { memmove(g_vol + i, g_vol + i + 1, (size_t)(--g_nvol - i) * sizeof g_vol[0]); } }
+    else {
+        if (i < 0 && g_nvol == VOLS) { vc_volume(g_vol[0].user, 100); memmove(g_vol, g_vol + 1, (size_t)--g_nvol * sizeof g_vol[0]); }   // (the oldest goes)
+        if (i < 0) i = g_nvol++;
+        g_vol[i].user = user; g_vol[i].pct = pct; g_vol[i].mute = mute;
+    }
+    vc_volume(user, mute ? 0 : pct);
+}
+static void vol_save(void) {
+    char b[VOLS * 32 + 1]; size_t o = 0; b[0] = 0;
+    pthread_mutex_lock(&g_mu);
+    for (int i = 0; i < g_nvol && o + 32 < sizeof b; i++) o += (size_t)snprintf(b + o, sizeof b - o, "%llu %d %d\n", (unsigned long long)g_vol[i].user, g_vol[i].pct, g_vol[i].mute);
+    pthread_mutex_unlock(&g_mu);
+    file_save("volume.txt", b);
+}
 static void prefs_load(void);
 static void token_clear(void) {   // (with what was kept for that bot)
-    file_save("token.txt", ""); file_save("you.txt", ""); file_save("dms.txt", ""); file_save("share.txt", ""); file_save("postas.txt", "");
+    file_save("token.txt", ""); file_save("you.txt", ""); file_save("dms.txt", ""); file_save("share.txt", ""); file_save("postas.txt", ""); file_save("volume.txt", "");
     pthread_mutex_lock(&g_mu); g_token[0] = 0; g_you = 0; pthread_mutex_unlock(&g_mu);
 }
 // dms.txt: a line "<channel id> <name>" for each conversation, the newest first
@@ -796,8 +821,8 @@ static void *worker(void *arg) {
 }
 
 // ---- the screen (main loop only)
-enum { R_NONE, R_GUILD, R_DM, R_CHANNEL, R_MSG, R_ACT, R_SOUND, R_QUICK, R_EMOJI, R_MEMBER };
-enum { A_MUTE, A_GATE, A_SOUNDS, A_LEAVE, A_FIND };   // R_ACT rows: what Cross does
+enum { R_NONE, R_GUILD, R_DM, R_CHANNEL, R_MSG, R_ACT, R_SOUND, R_QUICK, R_EMOJI, R_MEMBER, R_VMEMBER };
+enum { A_MUTE, A_GATE, A_SOUNDS, A_LEAVE, A_FIND, A_VOL, A_DEAF, A_DM };   // R_ACT rows: what Cross does
 static struct { int kind, idx, hot; char title[64], sub[72]; } g_rows[ROWS];   // (three of them fit a text's 511 bytes)
 static int g_page, g_off[PG_COUNT], g_redraw = 1;   // g_off: the first item of the window a list page shows
 static snow g_sel;             // the message open on the Message page
@@ -1258,7 +1283,12 @@ static void render(void) {   // (g_mu held)
             row(R_ACT, A_LEAVE, 0, "Leave the channel", NULL);
             for (int i = 0; i < g_nvm; i++) if (g_vm[i].guild == V.guild && g_vm[i].chan == V.chan && g_vm[i].user != M.me.id) {
                 int talking = 0; for (int q = 0; q < nt; q++) if (talk[q] == g_vm[i].user) talking = 1;
-                row(R_NONE, 0, talking, g_vm[i].name[0] ? g_vm[i].name : "Someone", talking ? "Talking" : g_vm[i].mute ? "Muted" : NULL);
+                int pct, deaf; vol_get(g_vm[i].user, &pct, &deaf); char sub[64];   // Cross: how loud they are for you, a message to them
+                const char *st = talking ? "Talking" : g_vm[i].mute ? "Muted" : "";
+                if (deaf) snprintf(sub, sizeof sub, "%s%sYou muted them", st, st[0] ? " \xc2\xb7 " : "");
+                else if (pct != 100) snprintf(sub, sizeof sub, "%s%sVolume %d%%", st, st[0] ? " \xc2\xb7 " : "", pct);
+                else snprintf(sub, sizeof sub, "%s", st[0] ? st : "Press for volume or a message");
+                row(R_VMEMBER, i, talking, g_vm[i].name[0] ? g_vm[i].name : "Someone", sub);
             }
         } else row(R_NONE, 0, 0, "Not in a voice channel", "Join one from a server's channels");
         snprintf(status, sizeof status, "%s", M.err[0] ? M.err : " ");
@@ -1280,6 +1310,16 @@ static void render(void) {   // (g_mu held)
         if (M.err[0]) snprintf(status, sizeof status, "%s", M.err);
         else if (busy) snprintf(status, sizeof status, "Looking\xe2\x80\xa6");
         else if (g_nmembers) snprintf(status, sizeof status, "%d found", g_nmembers); else snprintf(status, sizeof status, "Nobody by that name");
+    } else if (g_page == PG_PERSON) {   // somebody in the voice channel: how loud they are for us, a message to them
+        int pct, deaf, here = 0, talking = 0; vol_get(g_person.user, &pct, &deaf);
+        uint64_t talk[8]; int nt = V.chan ? vc_talking(V.v, talk, 8) : 0; for (int q = 0; q < nt; q++) if (talk[q] == g_person.user) talking = 1;
+        for (int i = 0; i < g_nvm; i++) if (g_vm[i].guild == V.guild && g_vm[i].chan == V.chan && g_vm[i].user == g_person.user) here = V.chan != 0;
+        snprintf(head, sizeof head, "%s", g_person.name[0] ? g_person.name : "Someone");
+        snprintf(buf, sizeof buf, "Volume: %d%%", pct);
+        row(R_ACT, A_VOL, 0, buf, pct == 100 ? "Left: quieter \xc2\xb7 Right: louder" : "Left / Right \xc2\xb7 press for 100%");
+        row(R_ACT, A_DEAF, deaf, deaf ? "Unmute them" : "Mute them for you", deaf ? "Muted: you don't hear them" : "Only you stop hearing them");
+        row(R_ACT, A_DM, 0, "Send a message", "A direct message from the bot");
+        snprintf(status, sizeof status, "%s", M.err[0] ? M.err : !here ? "Not in the channel any more" : talking ? "Talking" : " ");
     } else if (g_page == PG_PICTURE) {
         snprintf(status, sizeof status, "%s", M.err[0] ? M.err : g_pic_st == ST_LOADING ? "Loading the picture\xe2\x80\xa6" : " ");
     } else {   // Settings
@@ -1314,6 +1354,7 @@ static void on_page(int n) {
     pthread_mutex_unlock(&g_mu);
     if (n == PG_CHANNELS && (g_dm_open || no_guild)) { phone_page(g_dm_open ? PG_DMS : PG_SERVERS); return; }   // Circle from a DM's messages
     if ((n == PG_MESSAGES || n == PG_MESSAGE || n == PG_QUICK || n == PG_REACT || n == PG_PICTURE) && no_chan) { phone_page(PG_SERVERS); return; }
+    if (n == PG_PERSON) { pthread_mutex_lock(&g_mu); int none = !g_person.user; pthread_mutex_unlock(&g_mu); if (none) { phone_page(PG_VOICE); return; } }
     if (n == PG_MESSAGES) g_reply_to = 0;
 }
 static void open_channel(const dc_channel *c) {   // (g_mu held)
@@ -1324,7 +1365,7 @@ static void open_channel(const dc_channel *c) {   // (g_mu held)
 }
 static void on_row(int i) {   // Cross on row i
     if (i < 0 || i >= nrow) return;
-    int kind = g_rows[i].kind, idx = g_rows[i].idx, go = -1; snow a = 0, b = 0; int jtype = -1, gate = -1, find = 0; char text[128] = "";
+    int kind = g_rows[i].kind, idx = g_rows[i].idx, go = -1; snow a = 0, b = 0; int jtype = -1, gate = -1, find = 0, vols = 0; char text[128] = "";
     pthread_mutex_lock(&g_mu);
     switch (kind) {
     case R_GUILD: if (idx < M.nguilds) {
@@ -1340,7 +1381,15 @@ static void on_row(int i) {   // Cross on row i
         else if (idx == A_SOUNDS && V.chan) { g_sounds_st = ST_LOADING; g_nsounds = 0; g_off[PG_SOUNDS] = 0; M.err[0] = 0; jtype = J_SOUNDS; a = V.guild; go = PG_SOUNDS; }
         else if (idx == A_LEAVE) { voice_leave(""); phone_log("voice: leaving"); go = PG_CHANNELS; }
         else if (idx == A_FIND && M.guild.id) find = 1;
+        else if ((idx == A_VOL || idx == A_DEAF) && g_person.user) {   // Cross on the volume: back to as they come
+            int pct, deaf; vol_get(g_person.user, &pct, &deaf);
+            if (idx == A_VOL) vol_set(g_person.user, 100, deaf); else vol_set(g_person.user, pct, !deaf);
+            vols = 1;
+        }
+        else if (idx == A_DM && g_person.user) { jtype = J_OPENDM; a = g_person.user; snprintf(text, sizeof text, "%s", g_person.name); M.err[0] = 0; }
         break;
+    case R_VMEMBER: if (idx < g_nvm && g_vm[idx].user) {
+        g_person.user = g_vm[idx].user; snprintf(g_person.name, sizeof g_person.name, "%s", g_vm[idx].name[0] ? g_vm[idx].name : "Someone"); M.err[0] = 0; go = PG_PERSON; } break;
     case R_SOUND: if (idx < g_nsounds && V.chan) { jtype = J_SOUND; a = V.chan; b = g_sounds[idx].id; snprintf(M.err, sizeof M.err, "Playing\xe2\x80\xa6"); } break;
     case R_QUICK: if (idx < g_nquick && M.chan.id && (M.chan.perms & DC_PERM_SEND) && !M.sending) {
         M.sending = 1; M.err[0] = 0; g_off[PG_MESSAGES] = 0; g_want_off = 0;
@@ -1354,14 +1403,18 @@ static void on_row(int i) {   // Cross on row i
     pthread_mutex_unlock(&g_mu);
     g_redraw = 1;
     if (gate >= 0) file_save("gate.txt", gate ? "1" : "");
+    if (vols) vol_save();
     if (jtype >= 0) enqueue(jtype, a, b, text[0] ? text : NULL);
     if (go >= 0) phone_page(go);
     if (find) { g_input = KB_FIND; int r = phone_text_input("Find a member by name", "", 32); if (r) phone_log("keyboard: %d", r); }
 }
 static void on_turn(int left) {   // Left / Right on a row: the window before / after (Messages: newer / older, fetched when it's time)
-    int jtype = -1; snow a = 0, b = 0;
+    int jtype = -1, vols = 0; snow a = 0, b = 0;
     pthread_mutex_lock(&g_mu);
-    if (LISTP(g_page)) {
+    if (g_page == PG_PERSON) {                     // Left / Right: quieter / louder (it takes their mute off too)
+        int pct, deaf; vol_get(g_person.user, &pct, &deaf);
+        if (g_person.user) { vol_set(g_person.user, pct + (left ? -VOL_STEP : VOL_STEP), 0); vols = 1; M.rev++; }
+    } else if (LISTP(g_page)) {
         int n = list_count(), *off = &g_off[g_page];
         if (left) *off = *off > ROWS ? *off - ROWS : 0;
         else if (*off + ROWS < n) *off += ROWS;
@@ -1371,6 +1424,7 @@ static void on_turn(int left) {   // Left / Right on a row: the window before / 
     }
     pthread_mutex_unlock(&g_mu);
     g_redraw = 1;
+    if (vols) vol_save();
     if (jtype >= 0) enqueue(jtype, a, b, NULL);
 }
 static void on_write(void) {      // Cross on Write a message
@@ -1430,6 +1484,8 @@ static void sign_out(void) {
     free(g_unread); g_unread = NULL; g_nunread = g_unread_cap = 0; g_gw_why[0] = 0; g_guilds_due = 0;
     g_nvm = 0; g_nhooks = 0; memset(g_hooks, 0, sizeof g_hooks); free(g_sounds); g_sounds = NULL; g_nsounds = 0; free(g_members); g_members = NULL; g_nmembers = 0;
     g_share.chan = 0; memset(&g_as, 0, sizeof g_as);
+    for (int i = 0; i < g_nvol; i++) vc_volume(g_vol[i].user, 100);
+    g_nvol = 0; memset(&g_person, 0, sizeof g_person);
     pthread_mutex_unlock(&g_mu);
     dc_ready_free(&old);
     enqueue(J_LOGIN, 0, 0, NULL);   // (drops the worker's connections for the old bot)
@@ -1464,7 +1520,7 @@ static void setup_sync(int auth) {   // (main loop) start or stop it with what's
 static void prefs_load(void) {
     static const char *QUICK[] = {"On my way", "Be right back", "Give me a minute", "Yes", "No", "GG", "LOL", "Nice one", "Thanks", "Hop in voice?",
                                   "Can't talk, in a mission", "Check the photo I sent"};
-    char q[QUICKS * 100 + 100], as[300], sh[100], gt[8], *save = NULL;
+    char q[QUICKS * 100 + 100], as[300], sh[100], gt[8], vl[VOLS * 32 + 1], *save = NULL; int hv = file_read("volume.txt", vl, sizeof vl);
     int hq = file_read("quick.txt", q, sizeof q), ha = file_read("postas.txt", as, sizeof as), hs = file_read("share.txt", sh, sizeof sh), hg = file_read("gate.txt", gt, sizeof gt);
     pthread_mutex_lock(&g_mu);
     g_nquick = 0;
@@ -1475,6 +1531,12 @@ static void prefs_load(void) {
         char *l1 = strtok_r(as, "\n", &save), *l2 = l1 ? strtok_r(NULL, "\n", &save) : NULL, *l3 = l2 ? strtok_r(NULL, "\n", &save) : NULL;
         if (l2) { fit(g_as.name, sizeof g_as.name, l2, 80); g_as.on = l1[0] == '1' && g_as.name[0] && strcmp(g_as.name, " "); }
         if (l3 && !strncmp(l3, "https://cdn.discordapp.com/", 27) && !strpbrk(l3, "\"\\ \r") && strlen(l3) < sizeof g_as.avatar) snprintf(g_as.avatar, sizeof g_as.avatar, "%s", l3);
+    }
+    for (int i = 0; i < g_nvol; i++) vc_volume(g_vol[i].user, 100);
+    g_nvol = 0;
+    for (char *l = hv ? strtok_r(vl, "\r\n", &save) : NULL; l; l = strtok_r(NULL, "\r\n", &save)) {
+        unsigned long long u = 0; int pct = 100, mute = 0;
+        if (sscanf(l, "%llu %d %d", &u, &pct, &mute) >= 2 && u) vol_set((snow)u, pct, mute != 0);
     }
     g_share.chan = 0;
     if (hs) { char *name; g_share.chan = strtoull(sh, &name, 10); while (*name == ' ') name++; name[strcspn(name, "\r\n")] = 0; fit(g_share.name, sizeof g_share.name, name, 40); g_share.seen = time(NULL); }

@@ -25,4 +25,5 @@ const char *stub_toast_title(int i);     // toast i's title (-1: the last one)
 const char *stub_toast_body(int i);
 void stub_toast_result(int r);           // what phone_toast() answers from now on (0: shown; PHONE_TOAST_*: not)
 int stub_audio_open(void);           // the app has the sound stream open
+int stub_audio_peak(int reset);      // the loudest sample written to it (reset: and start over)
 int stub_audio_frames(void);         // frames written to it so far

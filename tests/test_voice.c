@@ -57,10 +57,18 @@ static void connection(int xchacha_only) {
     CHECK_INT(vs.heard, 57); CHECK_INT(vs.lost, 3); CHECK_INT(vs.undecodable, 0); CHECK_INT(vs.others, 2); CHECK_INT(vs.dave, 0);
     CHECK(g_play_peak > 3000 && g_play_peak < 20000);                     // the tone came out of the mix, 480 frames a call
     CHECK(g_play_calls > 100);
+    // how loud they are for us: half, not at all, as they come again (somebody else's setting changes nothing)
+    int full = g_play_peak, half, none, other;
+    vc_volume(500, 50); g_play_peak = 0; for (unsigned q = 60; q < 75; q++) { fv_tone(2222, q, 0); nap(20); } nap(150); half = g_play_peak;
+    vc_volume(500, 0); g_play_peak = 0; for (unsigned q = 75; q < 90; q++) { fv_tone(2222, q, 0); nap(20); } nap(150); none = g_play_peak;
+    vc_volume(500, 100); vc_volume(501, 0); g_play_peak = 0; for (unsigned q = 90; q < 105; q++) { fv_tone(2222, q, 0); nap(20); } nap(150); other = g_play_peak;
+    vc_volume(501, 100);
+    CHECK(other > 9000 && other < 11000 && other <= full);                // (the tone is 10000 high; the first run's peak has the lost packets' filling in it)
+    CHECK(half > other * 45 / 100 && half < other * 55 / 100); CHECK_INT(none, 0);
     fv_tone(3333, 0, 0); nap(60);                                         // a sound source nobody announced: dropped quietly
-    vc_get_stats(v, &vs); CHECK_INT(vs.heard, 57);
-    fv_gone(500); nap(60); fv_tone(2222, 61, 0); nap(60);                 // they left: their source is gone
-    vc_get_stats(v, &vs); CHECK_INT(vs.heard, 57); CHECK_INT(vs.others, 1);
+    vc_get_stats(v, &vs); CHECK_INT(vs.heard, 102);
+    fv_gone(500); nap(60); fv_tone(2222, 106, 0); nap(60);                // they left: their source is gone
+    vc_get_stats(v, &vs); CHECK_INT(vs.heard, 102); CHECK_INT(vs.others, 1);
 
     // we talk: nothing before "speaking" is said, then a packet every 20 ms that decodes to the tone
     fv_get(&s); CHECK_INT(s.rx_packets, 0); CHECK_INT(s.speaking_said, 0);

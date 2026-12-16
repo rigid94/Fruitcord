@@ -286,6 +286,22 @@ static void *run_rx(void *arg) {
     free(pcm); return NULL;
 }
 
+// ---- how loud each person is for us (the app's choice; kept across calls)
+#define VOLS 64
+static struct { uint64_t user; int pct; } g_vol[VOLS]; static int g_nvol; static pthread_mutex_t g_vol_mu = PTHREAD_MUTEX_INITIALIZER;
+void vc_volume(uint64_t user, int percent) {
+    int pct = percent < 0 ? 0 : percent > 200 ? 200 : percent, at = -1; if (!user) return;
+    pthread_mutex_lock(&g_vol_mu);
+    for (int i = 0; i < g_nvol; i++) if (g_vol[i].user == user) at = i;
+    if (pct == 100) { if (at >= 0) g_vol[at] = g_vol[--g_nvol]; }          // (100: no entry)
+    else { if (at < 0 && g_nvol < VOLS) at = g_nvol++; if (at >= 0) { g_vol[at].user = user; g_vol[at].pct = pct; } }
+    pthread_mutex_unlock(&g_vol_mu);
+}
+static int vol_of(uint64_t user) {
+    int pct = 100; pthread_mutex_lock(&g_vol_mu);
+    for (int i = 0; i < g_nvol; i++) if (g_vol[i].user == user) pct = g_vol[i].pct;
+    pthread_mutex_unlock(&g_vol_mu); return pct;
+}
 // ---- sound: the mix out, the microphone in
 static void mix(vc *v) {
     int32_t acc[480 * 2] = {0}; int16_t out[480 * 2]; int talking = 0;
@@ -294,8 +310,8 @@ static void mix(vc *v) {
         slot *s = &v->s[i]; if (!s->used) continue;
         if (!s->playing && s->n >= PREFILL) s->playing = 1;
         if (!s->playing) continue;
-        unsigned take = s->n < 480 ? s->n : 480;
-        for (unsigned k = 0; k < take; k++) { unsigned r = (s->r + k) % RING; acc[2 * k] += s->ring[2 * r]; acc[2 * k + 1] += s->ring[2 * r + 1]; }
+        unsigned take = s->n < 480 ? s->n : 480; int g = vol_of(s->user);
+        for (unsigned k = 0; k < take; k++) { unsigned r = (s->r + k) % RING; acc[2 * k] += s->ring[2 * r] * g / 100; acc[2 * k + 1] += s->ring[2 * r + 1] * g / 100; }
         s->r = (s->r + take) % RING; s->n -= take; talking++;
         if (take < 480) s->playing = 0;                 // ran dry: wait for a little to build up again
     }

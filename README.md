@@ -83,6 +83,10 @@ keeps playing with the phone put away. A toast says who joined or left your chan
 - Mute stops the microphone, and Discord shows the bot as muted.
 - Microphone: always open, or "when you speak": then nothing is sent while the microphone is quieter than a set
   loudness, and for a third of a second after. A loud TV still opens it.
+- Cross on somebody's name opens their page. Left and Right there make them quieter or louder for you, from 0% to
+  200% in steps of 10; Cross on the volume puts it back to 100%. "Mute them for you" stops you hearing them. Nobody
+  else in the channel hears a difference, and the choices are kept. "Send a message" opens a direct message from
+  the bot to them.
 - Soundboard: the server's sounds, then Discord's own. Cross plays one to everybody in the channel. The bot's role
   needs Use Soundboard.
 - A voice connection that drops is picked up again: the bot leaves the channel and joins it again, up to five
@@ -171,7 +175,7 @@ never holds the token, names or the text of messages.
 
 The app keeps these files in its folder: `token.txt` (the bot's token), `you.txt` (your user ID, if you gave one),
 `dms.txt` (the conversations with the bot it has seen: Discord has no list of them to ask for), `postas.txt` (Post
-as: on or off, the name, the picture's address) and `share.txt` (where camera photos go). Sign out deletes these.
+as: on or off, the name, the picture's address) `share.txt` (where camera photos go) and `volume.txt` (how loud you set people in voice). Sign out deletes these.
 `quick.txt` (your quick replies), `gate.txt` (the microphone's mode) and `cmd.txt` (the `/toast` command was
 registered for this bot) stay.
 

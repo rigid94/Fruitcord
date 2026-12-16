@@ -20,7 +20,7 @@
 #include "pic_fixture.h"
 #include "t.h"
 
-enum { PG_SERVERS, PG_DMS, PG_CHANNELS, PG_MESSAGES, PG_VOICE, PG_SOUNDS, PG_QUICK, PG_REACT, PG_MEMBERS, PG_MESSAGE, PG_SETTINGS, PG_PICTURE };
+enum { PG_SERVERS, PG_DMS, PG_CHANNELS, PG_MESSAGES, PG_VOICE, PG_SOUNDS, PG_QUICK, PG_REACT, PG_MEMBERS, PG_PERSON, PG_MESSAGE, PG_SETTINGS, PG_PICTURE };
 #define GOOD "good-token.for-the-tests"
 #define WRONG "wrong-token.for-the-tests"
 #define OWNER "123456789012345678"       // the user id of the bot's owner, as typed into the sign-in page
@@ -427,6 +427,28 @@ int main(void) {
         WAIT(stub_toasts() == t0 + 1); CHECK_STR(stub_toast_title(-1), "Lucia"); CHECK_STR(stub_toast_body(-1), "joined Voice");
         vstate(0, 501, "Lucia", 0);
         WAIT(stub_find_row("Lucia") < 0); WAIT(stub_toasts() == t0 + 2); CHECK_STR(stub_toast_title(-1), "Lucia"); CHECK_STR(stub_toast_body(-1), "left Voice");
+        // a name on the page: how loud they are for us (kept in volume.txt), and a message to them
+        { int pr = stub_find_row("Jason"), dp = g_dm_posts, loud, quiet, off; unsigned sq = 25; CHECK(pr >= 4); CHECK_STR(stub_sub(pr), "Press for volume or a message");
+          usleep(200000); stub_audio_peak(1); for (int q = 0; q < 15; q++) { fv_tone(2222, sq++, 0); usleep(20000); } usleep(200000); loud = stub_audio_peak(1); CHECK(loud > 3000);
+          press(pr); tick(); CHECK_INT(stub_page(), PG_PERSON); CHECK_STR(stub_text(0), "Jason"); CHECK_INT(stub_rows(), 3);
+          CHECK_STR(stub_row(0), "Volume: 100%"); CHECK_STR(stub_row(1), "Mute them for you"); CHECK_STR(stub_row(2), "Send a message"); CHECK(!file_has("volume.txt", "500"));
+          turn(1); tick(); CHECK_STR(stub_row(0), "Volume: 90%"); CHECK(file_has("volume.txt", "500 90 0\n"));           // Left: quieter
+          for (int q = 0; q < 4; q++) turn(1);
+          tick(); CHECK_STR(stub_row(0), "Volume: 50%"); CHECK_STR(stub_sub(0), "Left / Right" DOT "press for 100%");
+          for (int q = 0; q < 15; q++) { fv_tone(2222, sq++, 0); usleep(20000); } usleep(200000); quiet = stub_audio_peak(1); CHECK(quiet > loud * 3 / 10 && quiet < loud * 7 / 10);
+          for (int q = 0; q < 9; q++) turn(1);
+          tick(); CHECK_STR(stub_row(0), "Volume: 0%"); for (int q = 0; q < 30; q++) turn(0);                                // (0 and 200 are the ends)
+          tick(); CHECK_STR(stub_row(0), "Volume: 200%"); for (int q = 0; q < 8; q++) turn(1);
+          tick(); CHECK_STR(stub_row(0), "Volume: 120%");
+          press(1); tick(); CHECK_STR(stub_row(1), "Unmute them"); CHECK_STR(stub_sub(1), "Muted: you don't hear them"); CHECK(file_has("volume.txt", "500 120 1\n"));
+          usleep(200000); stub_audio_peak(1); for (int q = 0; q < 15; q++) { fv_tone(2222, sq++, 0); usleep(20000); tick(); } usleep(200000); off = stub_audio_peak(1); CHECK_INT(off, 0);
+          stub_go(PG_VOICE); tick(); CHECK_STR(stub_sub(pr), "You muted them");
+          press(pr); tick(); press(1); tick(); CHECK_STR(stub_row(1), "Mute them for you"); CHECK(file_has("volume.txt", "500 120 0\n"));
+          stub_go(PG_VOICE); tick(); CHECK_STR(stub_sub(pr), "Volume 120%");
+          press(pr); tick(); press(0); tick(); CHECK_STR(stub_row(0), "Volume: 100%"); CHECK(!file_has("volume.txt", "500"));   // Cross on it: as they come
+          press(2); WAIT(stub_page() == PG_MESSAGES && !strcmp(stub_text(0), "Jason")); CHECK_STR(g_dm_raw, "{\"recipient_id\":\"500\"}"); CHECK_INT(g_dm_posts, dp + 1);
+          CHECK(stub_audio_open());                                             // (the call goes on meanwhile)
+          stub_go(PG_SERVERS); tick(); press(0); WAIT(stub_page() == PG_CHANNELS && stub_rows() == 5); stub_go(PG_VOICE); tick(); CHECK_STR(stub_row(0), "Mute the microphone"); }
         // mute: nothing is sent, and Discord shows the bot as muted
         press(0); tick(); CHECK_STR(stub_row(0), "Unmute the microphone"); CHECK_STR(stub_sub(0), "Muted: nobody hears you"); CHECK(strstr(stub_text(1), DOT "muted"));
         WAIT((fg_get(&gs), strstr(gs.voice, "\"self_mute\":true") != NULL)); CHECK(strstr(gs.voice, "\"channel_id\":\"16\""));
@@ -724,7 +746,7 @@ int main(void) {
       press(stub_find_row("Message someone")); { char title[80]; CHECK(stub_keyboard(title, sizeof title)); CHECK_STR(title, "Find a member by name"); } stub_type("vik os");
       WAIT(stub_page() == PG_MEMBERS && stub_rows() == 2 && !strcmp(stub_row(0), "Jason")); CHECK_STR(stub_sub(0), "Press to message"); CHECK_STR(stub_row(1), "helper"); CHECK_STR(stub_sub(1), "A bot");
       CHECK_STR(stub_text(1), "2 found"); CHECK_INT(asked("/guilds/100/members/search?query=vik%20os&limit=21"), 1);
-      press(0); WAIT(stub_page() == PG_MESSAGES && !strcmp(stub_text(0), "Jason")); CHECK_STR(g_dm_raw, "{\"recipient_id\":\"8\"}"); CHECK_INT(g_dm_posts, 1);
+      press(0); WAIT(stub_page() == PG_MESSAGES && !strcmp(stub_text(0), "Jason")); CHECK_STR(g_dm_raw, "{\"recipient_id\":\"8\"}"); CHECK_INT(g_dm_posts, 2);
       { int hp = g_hook_posts, bp = g_posts; app_event(EV_DC_WRITE); CHECK(stub_keyboard(NULL, 0)); stub_type("hello from the game");
         WAIT(g_posts == bp + 1); CHECK_INT(g_hook_posts, hp); CHECK_STR(g_sent, "hello from the game"); CHECK_INT(g_sent_chan, 50); }
       stub_go(PG_CHANNELS); CHECK_INT(stub_page(), PG_DMS); stub_go(PG_SERVERS); WAIT(stub_rows() == 2);

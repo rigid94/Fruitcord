@@ -27,6 +27,9 @@ typedef struct { int others, speaking, dave, sent, heard, lost, undecodable, tal
 vc *vc_start(const vc_join *j, const vc_cb *cb, void *ctx);
 void vc_stop(vc *v);                          // returns when its threads are gone (NULL is fine)
 void vc_get_stats(vc *v, vc_stats *out);
+// How loud this person is for us, in percent (0: not heard, 100: as they come, up to 200). Kept across calls: the app
+// says it once. Only what we hear changes; nobody else in the channel is affected.
+void vc_volume(uint64_t user, int percent);
 void vc_mute(vc *v, int on);                  // 1: nothing from the microphone goes out
 // 0: everything from the microphone goes out (but digital silence); else only while a sample reaches this level, and
 // for 300 ms after (voice activation)
