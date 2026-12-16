@@ -285,12 +285,12 @@ int main(void) {
     stub_go(PG_SERVERS); tick(); press(0);
     WAIT(stub_page() == PG_CHANNELS && stub_rows() == 5);
     CHECK_STR(stub_text(0), "Vice City"); CHECK_STR(stub_text(1), "4 channels"); CHECK_STR(stub_row(4), "Message someone");
-    CHECK_STR(stub_row(0), "# general"); CHECK_STR(stub_sub(0), ""); CHECK_STR(stub_row(2), "# rules"); CHECK_STR(stub_sub(2), "Info"); CHECK_STR(stub_row(3), "# mods");
-    CHECK_STR(stub_row(1), "Voice"); CHECK_STR(stub_sub(1), "Voice" DOT "press to join");   // (no category: after the text channel without one)
+    CHECK_STR(stub_row(1), "# general"); CHECK_STR(stub_sub(1), ""); CHECK_STR(stub_row(2), "# rules"); CHECK_STR(stub_sub(2), "Info"); CHECK_STR(stub_row(3), "# mods");
+    CHECK_STR(stub_row(0), "Voice"); CHECK_STR(stub_sub(0), "Voice" DOT "press to join");   // (the voice channels come first)
     CHECK_INT(asked("/guilds/100/members/7"), 1);   // (the bot's roles: #mods shows through one of them)
 
     // ---- a channel: Write a message (a button of its own), the newest 21; Left / Right on a row: the windows around
-    press(0);
+    press(1);
     WAIT(stub_page() == PG_MESSAGES && stub_rows() == 21);
     CHECK_STR(stub_text(0), "# general"); CHECK_STR(stub_text(1), "Right: older"); CHECK_INT(stub_int(0), 1);
     CHECK_STR(stub_row(0), "Lucia" DOT "now"); CHECK_STR(stub_sub(0), "message 0");
@@ -386,7 +386,7 @@ int main(void) {
     }
 
     // ---- Circle: back to the channels; a channel the bot can only read
-    stub_go(PG_CHANNELS); tick(); CHECK_INT(stub_int(0), 0); CHECK_INT(stub_rows(), 5); CHECK_STR(stub_text(0), "Vice City"); CHECK_STR(stub_sub(0), "");
+    stub_go(PG_CHANNELS); tick(); CHECK_INT(stub_int(0), 0); CHECK_INT(stub_rows(), 5); CHECK_STR(stub_text(0), "Vice City"); CHECK_STR(stub_sub(1), "");
     press(2);
     WAIT(stub_page() == PG_MESSAGES && !strcmp(stub_sub(0), "message 0"));
     CHECK_STR(stub_text(0), "# rules"); CHECK_INT(stub_rows(), 1); CHECK_STR(stub_text(1), "You can't write here"); CHECK_INT(stub_int(0), 0);
@@ -399,10 +399,10 @@ int main(void) {
         fv_stats fs; int vport = fv_start(0); CHECK(vport > 0); vc_endpoint_test(0, vport); g_voice_retry_ms = 20;
         int t0 = stub_toasts(), v0;
         stub_go(PG_CHANNELS); tick();
-        CHECK_STR(stub_row(1), "Voice"); CHECK_STR(stub_sub(1), "Voice" DOT "press to join"); CHECK(!stub_hot(1));
+        CHECK_STR(stub_row(0), "Voice"); CHECK_STR(stub_sub(0), "Voice" DOT "press to join"); CHECK(!stub_hot(0));
         vstate(16, 500, "Jason", 0);                                               // someone is in it already: the list says so
-        WAIT(!strcmp(stub_sub(1), "Voice" DOT "1 here" DOT "press to join"));
-        press(1); tick(); CHECK_INT(stub_page(), PG_VOICE); CHECK_STR(stub_text(0), "Voice");
+        WAIT(!strcmp(stub_sub(0), "Voice" DOT "1 here" DOT "press to join"));
+        press(0); tick(); CHECK_INT(stub_page(), PG_VOICE); CHECK_STR(stub_text(0), "Voice");
         CHECK_STR(stub_text(1), "Voice: Voice" DOT "connecting\xe2\x80\xa6");
         CHECK_STR(stub_row(0), "Mute the microphone"); CHECK_STR(stub_sub(0), "On"); CHECK_STR(stub_row(1), "Microphone: always open"); CHECK_STR(stub_row(2), "Soundboard");
         CHECK_STR(stub_row(3), "Leave the channel"); CHECK_STR(stub_row(4), "Jason"); CHECK_INT(stub_rows(), 5);
@@ -453,7 +453,7 @@ int main(void) {
           press(0); tick(); CHECK_INT(stub_page(), PG_VOICE); CHECK_STR(stub_row(0), "Mute the microphone");
           stub_go(PG_SERVERS); tick(); CHECK_INT(stub_rows(), 3); CHECK_STR(stub_row(0), "Voice: Voice"); CHECK_STR(stub_row(1), "Vice City");
           press(1); WAIT(stub_page() == PG_CHANNELS && stub_rows() == 6); CHECK_STR(stub_row(0), "Voice: Voice"); CHECK_STR(stub_row(5), "Message someone");
-          CHECK_STR(stub_sub(2), "Voice" DOT "you're in" DOT "press for mute and more");
+          CHECK_STR(stub_sub(1), "Voice" DOT "you're in" DOT "press for mute and more");
           press(0); tick(); CHECK_INT(stub_page(), PG_VOICE); CHECK_STR(stub_row(0), "Mute the microphone"); }
         // mute: nothing is sent, and Discord shows the bot as muted
         press(0); tick(); CHECK_STR(stub_row(0), "Unmute the microphone"); CHECK_STR(stub_sub(0), "Muted: nobody hears you"); CHECK(strstr(stub_text(1), DOT "muted"));
@@ -470,10 +470,10 @@ int main(void) {
         // Leave the channel
         stub_go(PG_VOICE); tick(); CHECK_INT(stub_rows(), 5); press(3); tick(); CHECK_INT(stub_page(), PG_CHANNELS);
         WAIT(!strstr(stub_text(1), "Voice:") && !stub_audio_open());
-        CHECK_STR(stub_sub(1), "Voice" DOT "1 here" DOT "press to join");
+        CHECK_STR(stub_sub(0), "Voice" DOT "1 here" DOT "press to join");
         WAIT((fg_get(&gs), strstr(gs.voice, "\"channel_id\":null") != NULL));
         // the connection to the voice server is lost: the bot leaves the channel and joins it again by itself
-        press(1); tick(); CHECK_INT(stub_page(), PG_VOICE);
+        press(0); tick(); CHECK_INT(stub_page(), PG_VOICE);
         fg_dispatch("VOICE_STATE_UPDATE", "{\"guild_id\":\"100\",\"channel_id\":\"16\",\"user_id\":\"7\",\"session_id\":\"voice-sess-2\"}");
         fg_dispatch("VOICE_SERVER_UPDATE", "{\"token\":\"voice-tok-2\",\"guild_id\":\"100\",\"endpoint\":\"127.0.0.1:443\"}");
         WAIT(strstr(stub_text(1), "2 others"));
@@ -493,8 +493,8 @@ int main(void) {
         WAIT(!stub_audio_open());
         for (int i = 0; i < 60; i++) { tick(); usleep(3000); }
         CHECK(!stub_audio_open()); CHECK(!strstr(stub_log(), "(try 2)"));
-        stub_go(PG_CHANNELS); tick(); CHECK_INT(stub_rows(), 5); CHECK_STR(stub_sub(1), "Voice" DOT "1 here" DOT "press to join");   // (no call: no row for it)
-        vstate(0, 500, "Jason", 0); vstate(0, 999, "", 0); WAIT(!strcmp(stub_sub(1), "Voice" DOT "press to join")); CHECK_INT(stub_toasts(), t0 + 2);
+        stub_go(PG_CHANNELS); tick(); CHECK_INT(stub_rows(), 5); CHECK_STR(stub_sub(0), "Voice" DOT "1 here" DOT "press to join");   // (no call: no row for it)
+        vstate(0, 500, "Jason", 0); vstate(0, 999, "", 0); WAIT(!strcmp(stub_sub(0), "Voice" DOT "press to join")); CHECK_INT(stub_toasts(), t0 + 2);
         CHECK(!strstr(stub_log(), "voice-tok") && !strstr(stub_log(), "voice-sess") && !strstr(stub_log(), "Jason"));
         vc_endpoint_test(0, 0);
     }
@@ -502,7 +502,7 @@ int main(void) {
     // ---- quick replies: lines kept ready, sent without the keyboard; from a message, as a reply to it
     {
         char title[80], d[700]; int posts = g_posts; snow mid;
-        stub_go(PG_CHANNELS); tick(); press(0); WAIT(stub_page() == PG_MESSAGES && !strcmp(stub_text(0), "# general") && stub_rows() > 3);
+        stub_go(PG_CHANNELS); tick(); press(1); WAIT(stub_page() == PG_MESSAGES && !strcmp(stub_text(0), "# general") && stub_rows() > 3);
         app_event(EV_DC_QUICK); tick(); CHECK_INT(stub_page(), PG_QUICK); CHECK_INT(stub_rows(), 12); CHECK_STR(stub_row(0), "On my way"); CHECK_STR(stub_text(1), "Press one to send it");
         press(1); WAIT(g_posts == posts + 1 && stub_page() == PG_MESSAGES); CHECK_STR(g_sent, "Be right back"); CHECK_STR(g_sent_ref, "");
         WAIT(strstr(stub_sub(0), "delivered"));
@@ -572,7 +572,7 @@ int main(void) {
         g_threads = 1; stub_go(PG_SERVERS); tick(); press(0);
         WAIT(stub_page() == PG_CHANNELS && stub_rows() == 8); CHECK_STR(stub_text(1), "7 channels");
         { int tr = stub_find_row("patch notes"), fr = stub_find_row("help"), pr = stub_find_row("crew meet");
-          CHECK_INT(tr, 1); CHECK_STR(stub_sub(tr), "Thread in #general"); CHECK(fr > 1 && pr == fr + 1); CHECK_STR(stub_sub(fr), "Forum" DOT "its open posts follow"); CHECK_STR(stub_sub(pr), "Post in help");
+          CHECK_INT(tr, 2); CHECK_STR(stub_sub(tr), "Thread in #general"); CHECK(fr > 1 && pr == fr + 1); CHECK_STR(stub_sub(fr), "Forum" DOT "its open posts follow"); CHECK_STR(stub_sub(pr), "Post in help");
           CHECK(stub_find_row("archived") < 0 && stub_find_row("hidden") < 0);
           press(fr); tick(); tick(); CHECK_INT(stub_page(), PG_CHANNELS);            // (a forum itself has no messages)
           press(tr); WAIT(stub_page() == PG_MESSAGES && !strcmp(stub_sub(0), "message 0")); CHECK_INT(stub_int(0), 1); CHECK(strstr(stub_text(0), "patch notes")); }
@@ -584,7 +584,7 @@ int main(void) {
         CHECK(!strstr(stub_log(), "hook-token"));
 
         // ---- Share camera photos: each new photo of the game's camera posts itself to the channel that was open
-        press(0); WAIT(stub_page() == PG_MESSAGES && !strcmp(stub_text(0), "# general"));
+        press(1); WAIT(stub_page() == PG_MESSAGES && !strcmp(stub_text(0), "# general"));
         stub_go(PG_SETTINGS); tick(); app_event(EV_DC_SHARE); tick(); CHECK_STR(stub_text(5), "#general"); CHECK(file_has("share.txt", "12 #general"));
         { int pp = g_photo_posts, tt = stub_toasts();
           for (int i = 0; i < 80; i++) { tick(); usleep(2000); }
@@ -656,7 +656,7 @@ int main(void) {
     WAIT(stub_toasts() == t0 + 4); CHECK_STR(stub_toast_title(t0 + 3), "Lucia"); CHECK_STR(stub_toast_body(t0 + 3), "the next toast");
     // the counts (the app's own, since it started): by server, by channel, by conversation (the newest conversation first)
     stub_go(PG_SERVERS); tick(); CHECK_STR(stub_sub(0), "1 mention");
-    press(0); WAIT(stub_page() == PG_CHANNELS && stub_rows() == 5); CHECK_STR(stub_sub(0), "1 mention");
+    press(0); WAIT(stub_page() == PG_CHANNELS && stub_rows() == 5); CHECK_STR(stub_sub(1), "1 mention");
     stub_go(PG_DMS); WAIT(stub_rows() == 2 && !strcmp(stub_row(0), "lucia"));
     CHECK_STR(stub_sub(0), "1 new"); CHECK_STR(stub_row(1), "Jason"); CHECK_STR(stub_sub(1), "1 new"); WAIT(file_has("dms.txt", "52 lucia"));
     // a burst while the game can't take a toast becomes one toast

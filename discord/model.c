@@ -111,15 +111,17 @@ int dc_parse_channels(const char *json, size_t n, const dc_guild *g, snow me, co
     if (c) qsort(v, (size_t)c, sizeof *v, by_pos);
     dc_channel *o = malloc((size_t)(c ? c : 1) * sizeof *o); if (!o) { free(v); return DC_ENOMEM; }
     int m = 0;
-    // channels without a category come first; in each group the voice channels follow the text ones, as Discord shows them
-    for (int voice = 0; voice < 2; voice++) for (int i = 0; i < c; i++)
-        if (texty(v[i].ch.type) && (v[i].ch.type == DC_CH_VOICE) == voice && !v[i].ch.parent && (v[i].ch.perms & DC_PERM_VIEW)) o[m++] = v[i].ch;
-    for (int a = 0; a < c; a++) {
-        if (v[a].ch.type != DC_CH_CATEGORY) continue;
-        for (int voice = 0; voice < 2; voice++) for (int i = 0; i < c; i++)
-            if (texty(v[i].ch.type) && (v[i].ch.type == DC_CH_VOICE) == voice && v[i].ch.parent == v[a].ch.id && (v[i].ch.perms & DC_PERM_VIEW)) {
-                o[m] = v[i].ch; snprintf(o[m].group, sizeof o[m].group, "%s", v[a].ch.name); m++;
-            }
+    // every voice channel first, then the others; within each: the ones without a category, then category by category
+    for (int voice = 1; voice >= 0; voice--) {
+        for (int i = 0; i < c; i++)
+            if (texty(v[i].ch.type) && (v[i].ch.type == DC_CH_VOICE) == voice && !v[i].ch.parent && (v[i].ch.perms & DC_PERM_VIEW)) o[m++] = v[i].ch;
+        for (int a = 0; a < c; a++) {
+            if (v[a].ch.type != DC_CH_CATEGORY) continue;
+            for (int i = 0; i < c; i++)
+                if (texty(v[i].ch.type) && (v[i].ch.type == DC_CH_VOICE) == voice && v[i].ch.parent == v[a].ch.id && (v[i].ch.perms & DC_PERM_VIEW)) {
+                    o[m] = v[i].ch; snprintf(o[m].group, sizeof o[m].group, "%s", v[a].ch.name); m++;
+                }
+        }
     }
     free(v);
     *out = o; *count = m; return DC_OK;

@@ -69,8 +69,8 @@ typedef struct {
 int dc_parse_user(const char *json, size_t n, dc_user *out);                       // 0 ok
 int dc_parse_guilds(const char *json, size_t n, dc_guild **out, int *count);       // GET /users/@me/guilds
 int dc_parse_roles(const char *json, size_t n, snow **roles, int *count);          // GET /guilds/{id}/members/{user}
-// GET /guilds/{id}/channels -> the text channels I can see, in the order Discord shows them (uncategorised first,
-// then each category's). me, roles: for the permission overwrites.
+// GET /guilds/{id}/channels -> the channels I can see: every voice channel first, then the others, each part in the
+// order Discord shows them (uncategorised first, then each category's). me, roles: for the permission overwrites.
 int dc_parse_channels(const char *json, size_t n, const dc_guild *g, snow me, const snow *roles, int nroles,
                       dc_channel **out, int *count);
 int dc_parse_dms(const char *json, size_t n, dc_channel **out, int *count);        // an array of DM channel objects, newest first

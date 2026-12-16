@@ -50,17 +50,17 @@ int main(void) {
         CHECK_INT(dc_parse_roles(N("{\"user\":{\"id\":\"7\"},\"roles\":[\"200\",\"205\"],\"nick\":null}"), &r, &n), DC_OK);
         CHECK_INT(n, 2); CHECK(r[0] == 200 && r[1] == 205); free(r);
     }
-    {   // channels: the text and voice ones I can see, in Discord's order, with my permissions
+    {   // channels: the text and voice ones I can see, the voice ones first, each part in Discord's order, with my permissions
         dc_guild g = {100, "Vice City", DC_PERM_VIEW | DC_PERM_SEND, 0}; snow roles[] = {200}; dc_channel *c; int n;
         CHECK_INT(dc_parse_channels(N(CHANNELS), &g, 7, roles, 1, &c, &n), DC_OK);
         CHECK_INT(n, 6);
         if (n == 6) {
-            CHECK_STR(c[0].name, "private"); CHECK_STR(c[0].group, ""); CHECK(!(c[0].perms & DC_PERM_SEND));   // my own overwrite: see, not write
-            CHECK_STR(c[1].name, "general"); CHECK(c[1].perms & DC_PERM_SEND); CHECK(c[1].guild == 100);
-            CHECK_STR(c[2].name, "rules"); CHECK_STR(c[2].group, "Info"); CHECK(!(c[2].perms & DC_PERM_SEND)); CHECK(c[2].last_msg == 900);
-            CHECK_STR(c[3].name, "mods"); CHECK_STR(c[3].group, "Info");         // hidden from @everyone, my role lets me in
-            CHECK_STR(c[4].name, "newsy"); CHECK_INT(c[4].type, DC_CH_NEWS);     // ("secret": another role's; "kicked": my own deny wins)
-            CHECK_STR(c[5].name, "Voice"); CHECK_INT(c[5].type, DC_CH_VOICE); CHECK_STR(c[5].group, "Info");   // voice after its group's text channels
+            CHECK_STR(c[0].name, "Voice"); CHECK_INT(c[0].type, DC_CH_VOICE); CHECK_STR(c[0].group, "Info");   // every voice channel first
+            CHECK_STR(c[1].name, "private"); CHECK_STR(c[1].group, ""); CHECK(!(c[1].perms & DC_PERM_SEND));   // my own overwrite: see, not write
+            CHECK_STR(c[2].name, "general"); CHECK(c[2].perms & DC_PERM_SEND); CHECK(c[2].guild == 100);
+            CHECK_STR(c[3].name, "rules"); CHECK_STR(c[3].group, "Info"); CHECK(!(c[3].perms & DC_PERM_SEND)); CHECK(c[3].last_msg == 900);
+            CHECK_STR(c[4].name, "mods"); CHECK_STR(c[4].group, "Info");         // hidden from @everyone, my role lets me in
+            CHECK_STR(c[5].name, "newsy"); CHECK_INT(c[5].type, DC_CH_NEWS);     // ("secret": another role's; "kicked": my own deny wins)
         }
         free(c);
         // without the role: "mods" goes, "kicked" stays out

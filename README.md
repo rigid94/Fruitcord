@@ -74,7 +74,8 @@ tells an app nothing about it).
 
 ## Voice (experimental)
 
-Voice channels are in the channel list under the text channels of their group, with how many people are in each.
+A server's voice channels are at the top of its channel list, before the text channels, with how many people are
+in each.
 Cross on one joins it and opens its page: Mute, the microphone's mode, the soundboard, Leave the channel, and
 who is there (Talking, Muted). Circle goes back to the channels, the call goes on; Cross on the channel opens the page
 again. The status line shows the channel, how many others are in it and whether the microphone is running. Sound
