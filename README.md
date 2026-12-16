@@ -83,6 +83,8 @@ keeps playing with the phone put away. A toast says who joined or left your chan
 - Mute stops the microphone, and Discord shows the bot as muted.
 - Microphone: always open, or "when you speak": then nothing is sent while the microphone is quieter than a set
   loudness, and for a third of a second after. A loud TV still opens it.
+- While you are in a call, the lists of servers, conversations and channels begin with a "Voice" row. Cross on
+  it goes straight back to the call's page.
 - Cross on somebody's name opens their page. Left and Right there make them quieter or louder for you, from 0% to
   200% in steps of 10; Cross on the volume puts it back to 100%. "Mute them for you" stops you hearing them. Nobody
   else in the channel hears a difference, and the choices are kept. "Send a message" opens a direct message from

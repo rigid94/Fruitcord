@@ -448,7 +448,13 @@ int main(void) {
           press(pr); tick(); press(0); tick(); CHECK_STR(stub_row(0), "Volume: 100%"); CHECK(!file_has("volume.txt", "500"));   // Cross on it: as they come
           press(2); WAIT(stub_page() == PG_MESSAGES && !strcmp(stub_text(0), "Jason")); CHECK_STR(g_dm_raw, "{\"recipient_id\":\"500\"}"); CHECK_INT(g_dm_posts, dp + 1);
           CHECK(stub_audio_open());                                             // (the call goes on meanwhile)
-          stub_go(PG_SERVERS); tick(); press(0); WAIT(stub_page() == PG_CHANNELS && stub_rows() == 5); stub_go(PG_VOICE); tick(); CHECK_STR(stub_row(0), "Mute the microphone"); }
+          // in a call, the lists begin with the way back to it: from the conversations, the servers, a server's channels
+          stub_go(PG_CHANNELS); tick(); CHECK_INT(stub_page(), PG_DMS); CHECK_STR(stub_row(0), "Voice: Voice"); CHECK_STR(stub_sub(0), "You're in" DOT "press to go back to it");
+          press(0); tick(); CHECK_INT(stub_page(), PG_VOICE); CHECK_STR(stub_row(0), "Mute the microphone");
+          stub_go(PG_SERVERS); tick(); CHECK_INT(stub_rows(), 3); CHECK_STR(stub_row(0), "Voice: Voice"); CHECK_STR(stub_row(1), "Vice City");
+          press(1); WAIT(stub_page() == PG_CHANNELS && stub_rows() == 6); CHECK_STR(stub_row(0), "Voice: Voice"); CHECK_STR(stub_row(5), "Message someone");
+          CHECK_STR(stub_sub(2), "Voice" DOT "you're in" DOT "press for mute and more");
+          press(0); tick(); CHECK_INT(stub_page(), PG_VOICE); CHECK_STR(stub_row(0), "Mute the microphone"); }
         // mute: nothing is sent, and Discord shows the bot as muted
         press(0); tick(); CHECK_STR(stub_row(0), "Unmute the microphone"); CHECK_STR(stub_sub(0), "Muted: nobody hears you"); CHECK(strstr(stub_text(1), DOT "muted"));
         WAIT((fg_get(&gs), strstr(gs.voice, "\"self_mute\":true") != NULL)); CHECK(strstr(gs.voice, "\"channel_id\":\"16\""));
@@ -487,7 +493,7 @@ int main(void) {
         WAIT(!stub_audio_open());
         for (int i = 0; i < 60; i++) { tick(); usleep(3000); }
         CHECK(!stub_audio_open()); CHECK(!strstr(stub_log(), "(try 2)"));
-        stub_go(PG_CHANNELS); tick(); CHECK_STR(stub_sub(1), "Voice" DOT "1 here" DOT "press to join");
+        stub_go(PG_CHANNELS); tick(); CHECK_INT(stub_rows(), 5); CHECK_STR(stub_sub(1), "Voice" DOT "1 here" DOT "press to join");   // (no call: no row for it)
         vstate(0, 500, "Jason", 0); vstate(0, 999, "", 0); WAIT(!strcmp(stub_sub(1), "Voice" DOT "press to join")); CHECK_INT(stub_toasts(), t0 + 2);
         CHECK(!strstr(stub_log(), "voice-tok") && !strstr(stub_log(), "voice-sess") && !strstr(stub_log(), "Jason"));
         vc_endpoint_test(0, 0);

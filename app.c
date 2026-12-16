@@ -822,7 +822,7 @@ static void *worker(void *arg) {
 
 // ---- the screen (main loop only)
 enum { R_NONE, R_GUILD, R_DM, R_CHANNEL, R_MSG, R_ACT, R_SOUND, R_QUICK, R_EMOJI, R_MEMBER, R_VMEMBER };
-enum { A_MUTE, A_GATE, A_SOUNDS, A_LEAVE, A_FIND, A_VOL, A_DEAF, A_DM };   // R_ACT rows: what Cross does
+enum { A_MUTE, A_GATE, A_SOUNDS, A_LEAVE, A_FIND, A_VOL, A_DEAF, A_DM, A_VOICE };   // R_ACT rows: what Cross does
 static struct { int kind, idx, hot; char title[64], sub[72]; } g_rows[ROWS];   // (three of them fit a text's 511 bytes)
 static int g_page, g_off[PG_COUNT], g_redraw = 1;   // g_off: the first item of the window a list page shows
 static snow g_sel;             // the message open on the Message page
@@ -1198,6 +1198,9 @@ static int list_count(void) {   // (g_mu held) the items of the list page on scr
     case PG_MESSAGES: return M.nmsgs; case PG_SOUNDS: return g_nsounds; default: return 0;
     }
 }
+// While the bot is in a voice channel, the lists of servers, conversations and channels begin with a row that goes
+// back to its page (on every window of the list, so a window holds one item less).
+static int pinned(void) { return V.chan && g_page <= PG_CHANNELS; }   // (g_mu held)
 static void render(void) {   // (g_mu held)
     char head[160] = " ", status[220] = " ", buf[96], t[340], age[16]; int64_t now = (int64_t)time(NULL); int can = 0, busy = 0;
     nrow = 0;
@@ -1207,11 +1210,12 @@ static void render(void) {   // (g_mu held)
     if (g_page == PG_SERVERS || g_page == PG_DMS || g_page == PG_CHANNELS) {
         int n = g_page == PG_SERVERS ? M.nguilds : g_page == PG_DMS ? M.ndms : M.nchans;
         int st = g_page == PG_SERVERS ? M.guilds_st : g_page == PG_DMS ? M.dms_st : M.chans_st;
-        int items = list_count();
-        int *off = &g_off[g_page]; if (*off > items - ROWS) *off = items - ROWS;   // (the last window is a full one)
+        int items = list_count(), pin = pinned(), win = ROWS - pin;
+        if (pin) { snprintf(t, sizeof t, "Voice: %s", V.name); row(R_ACT, A_VOICE, 1, t, "You're in \xc2\xb7 press to go back to it"); }
+        int *off = &g_off[g_page]; if (*off > items - win) *off = items - win;   // (the last window is a full one)
         if (*off < 0) *off = 0;
         busy = st == ST_LOADING || M.auth == AUTH_CHECKING;
-        for (int i = *off; i < items && i < *off + ROWS; i++) {
+        for (int i = *off; i < items && i < *off + win; i++) {
             char sub[96] = ""; int u;
             if (g_page == PG_SERVERS) { if ((u = unread_guild(M.guilds[i].id))) snprintf(sub, sizeof sub, "%d mention%s", u, u == 1 ? "" : "s"); row(R_GUILD, i, u, M.guilds[i].name, sub); }
             else if (g_page == PG_DMS) { if ((u = unread_of(M.dms[i].id))) snprintf(sub, sizeof sub, "%d new", u); row(R_DM, i, u, M.dms[i].name, u ? sub : M.dms[i].group); }
@@ -1235,7 +1239,7 @@ static void render(void) {   // (g_mu held)
         }
         snprintf(head, sizeof head, "%s", g_page == PG_CHANNELS ? M.guild.name : M.me.name[0] ? M.me.name : M.auth == AUTH_OK ? " " : "Not signed in");
         const char *what = g_page == PG_SERVERS ? "server" : g_page == PG_DMS ? "conversation" : "channel";
-        if (!signin && st == ST_READY && items > ROWS) snprintf(status, sizeof status, "%d-%d of %d %ss \xc2\xb7 Left / Right: more", *off + 1, *off + nrow > n ? n : *off + nrow, n, what);
+        if (!signin && st == ST_READY && items > win) snprintf(status, sizeof status, "%d-%d of %d %ss \xc2\xb7 Left / Right: more", *off + 1, *off + nrow - pin > n ? n : *off + nrow - pin, n, what);
         else snprintf(status, sizeof status, "%s", signin ? signin : g_page == PG_DMS && st == ST_READY && !n ? "Nobody has written to the bot yet" : st_text(st, n, what, buf, sizeof buf));
     } else if (g_page == PG_MESSAGES) {
         int *off = &g_off[PG_MESSAGES];
@@ -1381,6 +1385,7 @@ static void on_row(int i) {   // Cross on row i
         else if (idx == A_SOUNDS && V.chan) { g_sounds_st = ST_LOADING; g_nsounds = 0; g_off[PG_SOUNDS] = 0; M.err[0] = 0; jtype = J_SOUNDS; a = V.guild; go = PG_SOUNDS; }
         else if (idx == A_LEAVE) { voice_leave(""); phone_log("voice: leaving"); go = PG_CHANNELS; }
         else if (idx == A_FIND && M.guild.id) find = 1;
+        else if (idx == A_VOICE) { if (V.chan) { M.err[0] = 0; go = PG_VOICE; } }
         else if ((idx == A_VOL || idx == A_DEAF) && g_person.user) {   // Cross on the volume: back to as they come
             int pct, deaf; vol_get(g_person.user, &pct, &deaf);
             if (idx == A_VOL) vol_set(g_person.user, 100, deaf); else vol_set(g_person.user, pct, !deaf);
@@ -1415,9 +1420,9 @@ static void on_turn(int left) {   // Left / Right on a row: the window before / 
         int pct, deaf; vol_get(g_person.user, &pct, &deaf);
         if (g_person.user) { vol_set(g_person.user, pct + (left ? -VOL_STEP : VOL_STEP), 0); vols = 1; M.rev++; }
     } else if (LISTP(g_page)) {
-        int n = list_count(), *off = &g_off[g_page];
-        if (left) *off = *off > ROWS ? *off - ROWS : 0;
-        else if (*off + ROWS < n) *off += ROWS;
+        int n = list_count(), *off = &g_off[g_page], win = ROWS - pinned();
+        if (left) *off = *off > win ? *off - win : 0;
+        else if (*off + win < n) *off += win;
         else if (g_page == PG_MESSAGES && M.msgs_more && n && M.msgs_st != ST_LOADING) {
             M.msgs_st = ST_LOADING; jtype = J_OLDER; a = M.chan.id; b = M.msgs[n - 1].id; g_want_off = *off + ROWS; }
         M.rev++;
