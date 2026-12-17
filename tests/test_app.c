@@ -20,7 +20,8 @@
 #include "pic_fixture.h"
 #include "t.h"
 
-enum { PG_SERVERS, PG_DMS, PG_CHANNELS, PG_MESSAGES, PG_VOICE, PG_SOUNDS, PG_QUICK, PG_REACT, PG_MEMBERS, PG_PERSON, PG_MESSAGE, PG_SETTINGS, PG_PICTURE };
+enum { PG_SERVERS, PG_DMS, PG_SETTINGS, PG_CHANNELS, PG_MESSAGES, PG_VOICE, PG_SOUNDS, PG_QUICK, PG_REACT, PG_MEMBERS, PG_PERSON, PG_MESSAGE, PG_PICTURE, PG_ABOUT };
+extern char g_old_dir[300]; extern double g_old_gone_at; void old_move_in(void), old_remove(void);
 #define GOOD "good-token.for-the-tests"
 #define WRONG "wrong-token.for-the-tests"
 #define OWNER "123456789012345678"       // the user id of the bot's owner, as typed into the sign-in page
@@ -210,6 +211,7 @@ static void show(void) {
 #define WAIT(cond) do { int ok_ = 0; for (int i_ = 0; i_ < 1200 && !ok_; i_++) { tick(); if (cond) ok_ = 1; else usleep(5000); } \
     t_n++; if (!ok_) { t_fail++; printf("FAIL %s:%d  never happened: %s\n", __FILE__, __LINE__, #cond); show(); } } while (0)
 static void press(int row) { app_event(EV_DC_ROW0 + row); }                                   // Cross on a row
+static void setting(const char *name) { tick(); int r = stub_find_row(name); CHECK(r >= 0); press(r); }   // Cross on a row of Settings
 static void turn(int left) { app_event(left ? (PHONE_EV_LEFT | EV_DC_PAGE) : EV_DC_PAGE); }    // Left / Right on a row
 static void write_token(const char *text) {
     char p[300]; snprintf(p, sizeof p, "%s/token.txt", phone_dir()); FILE *f = fopen(p, "w"); fputs(text, f); fclose(f);
@@ -249,6 +251,20 @@ int main(void) {
     dc_gw_endpoint("127.0.0.1", gport, 0); dc_gw_test_backoff(30);
     char title[128]; fg_stats gs; int reqs_before_bad; snow owner = strtoull(OWNER, NULL, 10);
 
+    // ---- another app's folder under the old package name is left alone; Fruitcord's own (up to 1.0) moves in and goes
+    { char p[420]; snprintf(g_old_dir, sizeof g_old_dir, "%s-old", phone_dir()); mkdir(g_old_dir, 0700);
+      #define OLD(name, text) do { snprintf(p, sizeof p, "%s/%s", g_old_dir, name); FILE *f_ = fopen(p, "w"); fputs(text, f_); fclose(f_); } while (0)
+      #define OLD_HAS(name) (snprintf(p, sizeof p, "%s/%s", g_old_dir, name), access(p, F_OK) == 0)
+      OLD("app.json", "{\n \"name\": \"Something else\"\n}"); OLD("token.txt", "theirs");
+      old_move_in(); CHECK(OLD_HAS("token.txt")); CHECK(!OLD_HAS("stop")); CHECK(!token_file()); CHECK(g_old_gone_at == 0);
+      OLD("app.json", "{\n \"name\": \"Fruitcord\",\n \"slug\": \"discord\"\n}"); OLD("token.txt", "old-token"); OLD("quick.txt", "Old line\n"); OLD("you.txt", "1"); OLD("app.elf", "x"); OLD("discord.log", "x");
+      { snprintf(p, sizeof p, "%s/you.txt", phone_dir()); FILE *f_ = fopen(p, "w"); fputs("2", f_); fclose(f_); }
+      old_move_in(); CHECK(OLD_HAS("stop")); CHECK(!OLD_HAS("token.txt")); CHECK(file_has("token.txt", "old-token")); CHECK(file_has("quick.txt", "Old line")); CHECK(file_has("you.txt", "2"));
+      CHECK(OLD_HAS("app.elf")); CHECK(g_old_gone_at > 0); CHECK(!strstr(stub_log(), "old-token"));
+      old_remove(); CHECK(access(g_old_dir, F_OK) != 0); CHECK(strstr(stub_log(), "(discord): removed"));
+      old_move_in(); CHECK(g_old_gone_at == 0);                                    // (the next start: nothing to do)
+      static const char *G[] = {"token.txt", "quick.txt", "you.txt"}; for (int i = 0; i < 3; i++) { snprintf(p, sizeof p, "%s/%s", phone_dir(), G[i]); unlink(p); } }
+
     // ---- no token yet: says where to go, asks Discord nothing
     app_init(); app_event(PHONE_EV_SHOWN);
     WAIT(strstr(stub_text(1), "Open Settings to sign in"));
@@ -257,18 +273,18 @@ int main(void) {
     stub_touch("sample"); tick(); CHECK_INT(stub_rows(), 21); CHECK_STR(stub_row(0), "Sample row 1"); CHECK_STR(stub_row(20), "Sample row 21"); CHECK(stub_hot(1)); CHECK(!stub_hot(0));
     for (int k = 2; k < 10; k++) CHECK(strlen(stub_text(k)) < 500);
     stub_touch("sample"); tick(); CHECK_INT(stub_rows(), 1); CHECK_STR(stub_row(0), "Nothing here"); CHECK_INT(fd_count(), 0);
-    stub_go(PG_SETTINGS); tick(); CHECK_STR(stub_text(9), "Not signed in"); CHECK_INT(stub_int(2), 0);
+    stub_go(PG_SETTINGS); tick(); CHECK_STR(stub_row(0), "Not signed in"); CHECK_INT(stub_int(2), 1);
 
     // ---- a token Discord refuses (an account's token is one: every request says "Bot")
-    write_token(WRONG "\n"); app_event(EV_DC_RETRY);
-    WAIT(!strcmp(stub_text(9), "Token refused")); CHECK(strstr(stub_text(1), "refused the token")); CHECK(strstr(stub_text(1), "bot's token"));
+    write_token(WRONG "\n"); setting("Check again");
+    WAIT(!strcmp(stub_row(0), "Token refused")); CHECK(strstr(stub_text(1), "refused the token")); CHECK(strstr(stub_text(1), "bot's token"));
     stub_go(PG_SERVERS); tick(); CHECK(strstr(stub_text(1), "refused the token")); CHECK_INT(stub_rows(), 1);
     stub_go(PG_SETTINGS);
     CHECK_INT(asked("/guilds"), 0); fg_get(&gs); CHECK_INT(gs.connects, 0);
     // ---- something that can't be a token (it would end up in a header): never sent anywhere
-    reqs_before_bad = fd_count(); write_token("abc def\n"); app_event(EV_DC_RETRY);
+    reqs_before_bad = fd_count(); write_token("abc def\n"); setting("Check again");
     for (int i = 0; i < 30; i++) { tick(); usleep(3000); }
-    CHECK_STR(stub_text(9), "Token refused"); CHECK_INT(fd_count(), reqs_before_bad); stub_go(PG_SERVERS);
+    CHECK_STR(stub_row(0), "Token refused"); CHECK_INT(fd_count(), reqs_before_bad); stub_go(PG_SERVERS);
 
     // ---- the right one (as an editor may leave it: quotes, Windows line end)
     write_token("\"" GOOD "\"\r\n"); stub_touch("retry");
@@ -277,7 +293,7 @@ int main(void) {
     CHECK_STR(stub_sub(0), ""); CHECK(!stub_hot(0)); CHECK_INT(stub_int(0), 0);
     // nobody has written to the bot: Discord has no list of a bot's conversations to ask for
     stub_go(PG_DMS); WAIT(!strcmp(stub_text(1), "Nobody has written to the bot yet")); CHECK_INT(stub_rows(), 1); CHECK_STR(stub_row(0), "Nothing here");
-    stub_go(PG_SETTINGS); WAIT(!strcmp(stub_text(1), "Live updates on")); CHECK_STR(stub_text(9), "Test Bot");
+    stub_go(PG_SETTINGS); WAIT(!strcmp(stub_text(1), "Live updates on")); CHECK_STR(stub_row(0), "Test Bot");
     fg_get(&gs); CHECK_INT(gs.identifies, 1); CHECK(strstr(gs.identify, "\"browser\":\"Fruitcord\"")); CHECK(strstr(gs.identify, "\"intents\":46721"));
     guilds_come();
 
@@ -553,9 +569,9 @@ int main(void) {
         tick(); CHECK_STR(stub_text(1), " "); CHECK(!strstr(stub_log(), "shot.png") && !strstr(stub_log(), "hm=3")); CHECK(strstr(stub_log(), "picture shown (2000 x 1000)"));
 
         // ---- Post as: under a name of your own, through the app's webhook in the channel
-        stub_go(PG_SETTINGS); tick(); CHECK_STR(stub_text(4), "The bot"); CHECK_STR(stub_text(5), "Off");
-        app_event(EV_DC_POSTAS); CHECK(stub_keyboard(title, sizeof title)); CHECK_STR(title, "Your name on what you post"); stub_type("Sam");
-        tick(); CHECK_STR(stub_text(4), "Sam"); CHECK(file_has("postas.txt", "1\nSam\n"));
+        stub_go(PG_SETTINGS); tick(); CHECK_STR(stub_sub(stub_find_row("Post as")), "The bot"); CHECK_STR(stub_sub(stub_find_row("Share camera")), "Off");
+        setting("Post as"); CHECK(stub_keyboard(title, sizeof title)); CHECK_STR(title, "Your name on what you post"); stub_type("Sam");
+        tick(); CHECK_STR(stub_sub(stub_find_row("Post as")), "Sam"); CHECK(file_has("postas.txt", "1\nSam\n"));
         stub_go(PG_MESSAGES); tick(); posts = g_posts;
         app_event(EV_DC_WRITE); CHECK(stub_keyboard(NULL, 0)); stub_type("posted as me");
         WAIT(g_hook_posts == 1 && !strcmp(stub_sub(0), "posted as me")); CHECK(strstr(stub_row(0), "Sam")); CHECK_INT(g_posts, posts);
@@ -578,14 +594,14 @@ int main(void) {
           press(tr); WAIT(stub_page() == PG_MESSAGES && !strcmp(stub_sub(0), "message 0")); CHECK_INT(stub_int(0), 1); CHECK(strstr(stub_text(0), "patch notes")); }
         app_event(EV_DC_WRITE); CHECK(stub_keyboard(NULL, 0)); stub_type("in the thread");
         WAIT(g_hook_posts == 3); CHECK_STR(g_hook_path, "/webhooks/800/hook-token-AbC_1?wait=true&thread_id=70"); CHECK_INT(asked("/channels/12/webhooks"), 2);
-        stub_go(PG_SETTINGS); tick(); app_event(EV_DC_POSTAS); tick(); CHECK_STR(stub_text(4), "The bot"); CHECK(file_has("postas.txt", "0\nSam\n"));   // off again
+        stub_go(PG_SETTINGS); tick(); setting("Post as"); tick(); CHECK_STR(stub_sub(stub_find_row("Post as")), "The bot"); CHECK(file_has("postas.txt", "0\nSam\n"));   // off again
         stub_go(PG_MESSAGES); tick(); posts = g_posts; app_event(EV_DC_WRITE); stub_type("the bot, in the thread"); WAIT(g_posts == posts + 1); CHECK_INT(g_sent_chan, 70); CHECK_INT(g_hook_posts, 3);
         g_threads = 0; stub_go(PG_SERVERS); tick(); press(0); WAIT(stub_page() == PG_CHANNELS && stub_rows() == 5);
         CHECK(!strstr(stub_log(), "hook-token"));
 
         // ---- Share camera photos: each new photo of the game's camera posts itself to the channel that was open
         press(1); WAIT(stub_page() == PG_MESSAGES && !strcmp(stub_text(0), "# general"));
-        stub_go(PG_SETTINGS); tick(); app_event(EV_DC_SHARE); tick(); CHECK_STR(stub_text(5), "#general"); CHECK(file_has("share.txt", "12 #general"));
+        stub_go(PG_SETTINGS); tick(); setting("Share camera photos"); tick(); CHECK_STR(stub_sub(stub_find_row("Share camera")), "#general"); CHECK(file_has("share.txt", "12 #general"));
         { int pp = g_photo_posts, tt = stub_toasts();
           for (int i = 0; i < 80; i++) { tick(); usleep(2000); }
           CHECK_INT(g_photo_posts, pp);                                              // (what was taken before stays where it is)
@@ -594,7 +610,7 @@ int main(void) {
           WAIT(stub_toasts() == tt + 1); CHECK_STR(stub_toast_title(-1), "Fruitcord"); CHECK_STR(stub_toast_body(-1), "Camera photo shared to #general");
           for (int i = 0; i < 80; i++) { tick(); usleep(2000); }
           CHECK_INT(g_photo_posts, pp + 1);                                          // (once)
-          app_event(EV_DC_SHARE); tick(); CHECK_STR(stub_text(5), "Off"); CHECK(!file_has("share.txt", "12")); }
+          setting("Share camera photos"); tick(); CHECK_STR(stub_sub(stub_find_row("Share camera")), "Off"); CHECK(!file_has("share.txt", "12")); }
         CHECK(strstr(stub_log(), "auto-share: camera photo sent"));
 
         // ---- /toast: a command the bot has in its servers. Somebody uses it in Discord, the text shows in the game
@@ -687,23 +703,23 @@ int main(void) {
     // ---- Discord won't give the bot what it asks for (Message Content Intent is off, close 4014): said, with where
     // to switch it on; it doesn't keep knocking. Check again brings the live connection back
     fg_close(4014); stub_go(PG_SETTINGS);
-    WAIT(strstr(stub_text(1), "Message Content Intent")); CHECK(strstr(stub_text(2), "discord.com/developers")); CHECK_STR(stub_text(9), "Test Bot");
+    WAIT(strstr(stub_text(1), "Message Content Intent")); CHECK(strstr(stub_text(2), "discord.com/developers")); CHECK_STR(stub_row(0), "Test Bot");
     stub_go(PG_SERVERS); tick(); CHECK_STR(stub_text(1), "No live updates: open Settings"); CHECK_INT(stub_rows(), 2);
     { fg_get(&gs); int c0 = gs.connects; for (int i = 0; i < 40; i++) { tick(); usleep(5000); } fg_get(&gs); CHECK_INT(gs.connects, c0); }
-    stub_go(PG_SETTINGS); app_event(EV_DC_RETRY); WAIT(!strcmp(stub_text(1), "Live updates on")); fg_get(&gs); CHECK_INT(gs.identifies, 2); guilds_come();
+    stub_go(PG_SETTINGS); setting("Check again"); WAIT(!strcmp(stub_text(1), "Live updates on")); fg_get(&gs); CHECK_INT(gs.identifies, 2); guilds_come();
 
     // ---- Discord unreachable: said on screen; the app tries again by itself, and the conversations come back from dms.txt
     stub_go(PG_DMS); g_me_fails = 1; stub_touch("retry");
     WAIT(strstr(stub_text(1), "Discord answered with an error"));
-    stub_go(PG_SETTINGS); tick(); CHECK_STR(stub_text(9), "Offline");
+    stub_go(PG_SETTINGS); tick(); CHECK_STR(stub_row(0), "Offline");
     g_me_fails = 0; stub_go(PG_DMS);
     WAIT(!strcmp(stub_text(1), "3 conversations"));
     WAIT((fg_get(&gs), gs.identifies == 3)); WAIT(stub_find_row("Jason") >= 0 && !strcmp(stub_sub(stub_find_row("Jason")), "4 new"));
     stub_touch("dump"); tick(); CHECK(strstr(stub_log(), "dump: auth 2"));
 
     // ---- sign out: the token file goes with what was kept for the bot, nothing of it stays on screen
-    stub_go(PG_SETTINGS); app_event(EV_DC_SIGNOUT);
-    WAIT(!strcmp(stub_text(9), "Not signed in")); CHECK(!token_file()); CHECK(!file_there("dms.txt"));
+    stub_go(PG_SETTINGS); setting("Sign out");
+    WAIT(!strcmp(stub_row(0), "Not signed in")); CHECK(!token_file()); CHECK(!file_there("dms.txt"));
     WAIT(!fg_connected()); int toasts = stub_toasts(); fg_get(&gs); int conns = gs.connects;
     stub_go(PG_DMS); tick(); CHECK_INT(stub_rows(), 1); CHECK_STR(stub_row(0), "Nothing here"); CHECK_STR(stub_text(0), "Not signed in");
     stub_go(PG_MESSAGES); CHECK_INT(stub_page(), PG_SERVERS); tick(); CHECK_INT(stub_rows(), 1);
@@ -731,7 +747,7 @@ int main(void) {
       snprintf(form, sizeof form, "code=%s&token=%%22Bot+" GOOD "%%22+&you=+" OWNER "+", code);   // (pasted with "Bot", quotes and spaces)
       CHECK_INT(web(sport, "POST", "/token", form, page, sizeof page), 200); CHECK(strstr(page, "Saved")); CHECK(!strstr(page, GOOD));
       CHECK(token_file()); CHECK(!file_has("token.txt", "Bot")); CHECK(file_has("you.txt", OWNER));
-      WAIT(!strcmp(stub_text(9), "Test Bot"));
+      WAIT(!strcmp(stub_row(0), "Test Bot"));
       CHECK_INT(web(sport, "GET", "/status", NULL, page, sizeof page), 200); CHECK(strstr(page, "Signed in as Test Bot")); CHECK(!strstr(page, GOOD));
       // the owner's user id came along: a mention of the owner toasts like one of the bot; what the owner writes doesn't
       WAIT(!strcmp(stub_text(1), "Live updates on")); guilds_come(); app_event(PHONE_EV_HIDDEN); toasts = stub_toasts();
@@ -745,8 +761,8 @@ int main(void) {
       for (int i = 0; i < 100; i++) { tick(); usleep(5000); }
       CHECK_INT(web(sport, "GET", "/", NULL, page, sizeof page), 0);
       // the owner's id is known: Post as takes the name and the picture from Discord
-      stub_go(PG_SETTINGS); tick(); CHECK_STR(stub_text(4), "The bot"); app_event(EV_DC_POSTAS); CHECK(!stub_keyboard(NULL, 0));
-      WAIT(!strcmp(stub_text(4), "Sam")); CHECK(file_has("postas.txt", "1\nSam\nhttps://cdn.discordapp.com/avatars/" OWNER "/abc123.png?size=128\n"));
+      stub_go(PG_SETTINGS); tick(); CHECK_STR(stub_sub(stub_find_row("Post as")), "The bot"); setting("Post as"); CHECK(!stub_keyboard(NULL, 0));
+      WAIT(!strcmp(stub_sub(stub_find_row("Post as")), "Sam")); CHECK(file_has("postas.txt", "1\nSam\nhttps://cdn.discordapp.com/avatars/" OWNER "/abc123.png?size=128\n"));
       // a member of a server, found by name: the conversation with them opens (there the bot posts as itself)
       stub_go(PG_SERVERS); tick(); press(0); WAIT(stub_page() == PG_CHANNELS && stub_find_row("Message someone") >= 0);
       press(stub_find_row("Message someone")); { char title[80]; CHECK(stub_keyboard(title, sizeof title)); CHECK_STR(title, "Find a member by name"); } stub_type("vik os");
@@ -758,8 +774,8 @@ int main(void) {
       stub_go(PG_CHANNELS); CHECK_INT(stub_page(), PG_DMS); stub_go(PG_SERVERS); WAIT(stub_rows() == 2);
       // signed in: Settings doesn't bring it back; signing out does, with a new page (and the owner's id is forgotten)
       stub_go(PG_SETTINGS); for (int i = 0; i < 40; i++) { tick(); usleep(5000); } CHECK(!strstr(stub_text(2), "http://"));
-      app_event(EV_DC_SIGNOUT); WAIT(strstr(stub_text(2), "http://") && !token_file()); CHECK(!file_there("you.txt")); CHECK(!file_there("dms.txt"));
-      CHECK(!file_has("postas.txt", "Sam")); tick(); CHECK_STR(stub_text(4), "The bot");
+      setting("Sign out"); WAIT(strstr(stub_text(2), "http://") && !token_file()); CHECK(!file_there("you.txt")); CHECK(!file_there("dms.txt"));
+      CHECK(!file_has("postas.txt", "Sam")); tick(); CHECK_STR(stub_sub(stub_find_row("Post as")), "The bot");
       stub_go(PG_SERVERS); tick(); }
 
     // ---- every request said it is a bot, with the token it should; Discord was never asked for what a bot has none

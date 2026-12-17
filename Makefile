@@ -1,13 +1,13 @@
-# make            build/discord.elf (needs phoned running on the console)
-# make release    build/install-discord.elf
-# make dist       build/fruitcord.elf: the same installer under the name a GitHub release carries
+# make            build/fruitcord.elf (needs phoned running on the console)
+# make release    build/install-fruitcord.elf
+# make dist       build/dist/fruitcord.elf: the same installer under the name a GitHub release carries
 # make send PS5=<console ip>
 # make test       the PC tests (no network, no console)
 # make live       PC checks against Discord's real servers that need no account (TLS, certificates, the gateway's hello)
 # make ta         rewrite net/trust_anchors.h from the build image's root certificates
 # On Windows: build.ps1 runs these in Docker.
 # Needs FruitBasket's source for its SDK (see FRUITBASKET below).
-APP := discord
+APP := fruitcord
 NET_SRCS := net/conn.c net/http.c net/ws.c net/rng.c
 DC_SRCS  := discord/json.c discord/text.c discord/model.c discord/rest.c discord/gateway.c discord/ready.c discord/pic.c
 SETUP_SRCS := setup/setup.c
@@ -92,6 +92,7 @@ ta:
 
 # the installer under the name the releases and the store's mirrors.json use
 dist: release
-	cp $(B)/install-$(APP).elf $(B)/fruitcord.elf
+	@mkdir -p $(B)/dist
+	cp $(B)/install-$(APP).elf $(B)/dist/fruitcord.elf
 
 .PHONY: live test ta voice-libs dist

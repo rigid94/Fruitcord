@@ -6,7 +6,7 @@
 // app_event) draws the model into the phone's texts and rows, and turns button presses into jobs.
 // The gateway (discord/gateway.c, a thread of its own) brings what happens meanwhile: new messages into the open
 // channel, counts of what's new, and a toast in the game for a message to the bot or a mention.
-// Files in the app's folder (/data/fruitbasket/apps/discord/): token.txt the bot's token, you.txt the owner's own
+// Files in the app's folder (/data/fruitbasket/apps/fruitcord/): token.txt the bot's token, you.txt the owner's own
 // user id (optional: a mention of it toasts too), dms.txt the conversations seen (Discord has no list of a bot's).
 // Triggers (files there, each runs once): "retry" signs in again, "dump" logs what the app holds, "toast" shows a
 // test toast, "drop" cuts the gateway's connection (it should resume), "probe" logs what the first servers answer,
@@ -34,9 +34,9 @@
 #include "voice.h"
 #include "mic.h"
 
-enum { PG_SERVERS, PG_DMS, PG_CHANNELS, PG_MESSAGES, PG_VOICE, PG_SOUNDS, PG_QUICK, PG_REACT, PG_MEMBERS, PG_PERSON, PG_MESSAGE, PG_SETTINGS, PG_PICTURE, PG_COUNT };   // layout.py's pages
+enum { PG_SERVERS, PG_DMS, PG_SETTINGS, PG_CHANNELS, PG_MESSAGES, PG_VOICE, PG_SOUNDS, PG_QUICK, PG_REACT, PG_MEMBERS, PG_PERSON, PG_MESSAGE, PG_PICTURE, PG_ABOUT, PG_COUNT };   // layout.py's pages
 #define LISTP(p) ((p) <= PG_PERSON)   // the pages that are rows (layout.py LIST_PAGES)
-enum { TX_HEAD = 0, TX_STATUS = 1, TX_TITLE = 2, TX_BODY = 4 /* 4..8 */, TX_ACCOUNT = 9, TX_POSTAS = 4, TX_SHARE = 5 };  // its texts (the last two: Settings)
+enum { TX_HEAD = 0, TX_STATUS = 1, TX_TITLE = 2, TX_BODY = 4 /* 4..8 */ };                                           // its texts
 enum { IN_CAN_SEND = 0, IN_ROWS = 1, IN_LIST = 2, IN_MINE = 4, IN_PIC = 5 };                                          // its ints
 #define BODY_PARTS 5
 // The list pages' rows are the app's own (layout.py): ROWS focusable rows under the texts of ROW_TX, ROWS_PER rows to
@@ -822,7 +822,7 @@ static void *worker(void *arg) {
 
 // ---- the screen (main loop only)
 enum { R_NONE, R_GUILD, R_DM, R_CHANNEL, R_MSG, R_ACT, R_SOUND, R_QUICK, R_EMOJI, R_MEMBER, R_VMEMBER };
-enum { A_MUTE, A_GATE, A_SOUNDS, A_LEAVE, A_FIND, A_VOL, A_DEAF, A_DM, A_VOICE };   // R_ACT rows: what Cross does
+enum { A_MUTE, A_GATE, A_SOUNDS, A_LEAVE, A_FIND, A_VOL, A_DEAF, A_DM, A_VOICE, A_POSTAS, A_SHARE, A_RETRY, A_SIGNOUT };   // R_ACT rows: what Cross does
 static struct { int kind, idx, hot; char title[64], sub[72]; } g_rows[ROWS];   // (three of them fit a text's 511 bytes)
 static int g_page, g_off[PG_COUNT], g_redraw = 1;   // g_off: the first item of the window a list page shows
 static snow g_sel;             // the message open on the Message page
@@ -831,7 +831,7 @@ static unsigned g_drawn_rev = ~0u;
 static snow g_reply_to;
 static double g_retry_at, g_aged_at;
 static int g_sample;           // the "sample" trigger: made-up rows on the list pages
-static int g_setup_on; static char g_setup_line[200];   // the sign-in page (setup/setup.c): up while Settings shows and nobody is signed in
+static int g_setup_on; static char g_setup_url[100], g_setup_code[8];   // the sign-in page (setup/setup.c): up while Settings shows and nobody is signed in
 
 // ---- what's new since the app started, toasts (g_mu held). A bot has no read marks at Discord: the app keeps count
 static dc_unread *unread_find(snow chan) { for (int i = 0; i < g_nunread; i++) if (g_unread[i].chan == chan) return &g_unread[i]; return NULL; }
@@ -1200,14 +1200,15 @@ static int list_count(void) {   // (g_mu held) the items of the list page on scr
 }
 // While the bot is in a voice channel, the lists of servers, conversations and channels begin with a row that goes
 // back to its page (on every window of the list, so a window holds one item less).
-static int pinned(void) { return V.chan && g_page <= PG_CHANNELS; }   // (g_mu held)
+static int holds_channels(void) { return g_page == PG_SERVERS || g_page == PG_DMS || g_page == PG_CHANNELS; }
+static int pinned(void) { return V.chan && holds_channels(); }   // (g_mu held)
 static void render(void) {   // (g_mu held)
     char head[160] = " ", status[220] = " ", buf[96], t[340], age[16]; int64_t now = (int64_t)time(NULL); int can = 0, busy = 0;
     nrow = 0;
     const char *signin = M.auth == AUTH_CHECKING ? "Signing in\xe2\x80\xa6" : M.auth == AUTH_OFFLINE ? M.err
                        : M.auth == AUTH_NONE ? "Open Settings to sign in" : M.auth == AUTH_REFUSED ? "Discord refused the token: open Settings"
                        : g_gw_state == DC_GW_REFUSED && g_page != PG_CHANNELS ? "No live updates: open Settings" : NULL;
-    if (g_page == PG_SERVERS || g_page == PG_DMS || g_page == PG_CHANNELS) {
+    if (holds_channels()) {
         int n = g_page == PG_SERVERS ? M.nguilds : g_page == PG_DMS ? M.ndms : M.nchans;
         int st = g_page == PG_SERVERS ? M.guilds_st : g_page == PG_DMS ? M.dms_st : M.chans_st;
         int items = list_count(), pin = pinned(), win = ROWS - pin;
@@ -1326,17 +1327,21 @@ static void render(void) {   // (g_mu held)
         snprintf(status, sizeof status, "%s", M.err[0] ? M.err : !here ? "Not in the channel any more" : talking ? "Talking" : " ");
     } else if (g_page == PG_PICTURE) {
         snprintf(status, sizeof status, "%s", M.err[0] ? M.err : g_pic_st == ST_LOADING ? "Loading the picture\xe2\x80\xa6" : " ");
-    } else {   // Settings
+    } else if (g_page == PG_SETTINGS) {
         int refused = M.auth == AUTH_OK && g_gw_state == DC_GW_REFUSED;
-        phone_text(TX_TITLE, g_setup_on ? g_setup_line : refused ? "Open discord.com/developers, your application, Bot. Switch on Message Content Intent, then press Check again."
-                   : M.auth == AUTH_OK ? "Signed in. Sign out to use another bot." : "Put the bot's token in token.txt (below), then press Check again.");
-        const char *a = M.auth == AUTH_OK ? M.me.name : M.auth == AUTH_CHECKING ? "Signing in\xe2\x80\xa6" : M.auth == AUTH_REFUSED ? "Token refused"
-                      : M.auth == AUTH_OFFLINE ? "Offline" : "Not signed in";
-        phone_text(TX_ACCOUNT, a);
-        phone_text(TX_POSTAS, g_as.on && g_as.name[0] ? g_as.name : "The bot");
-        if (g_share.chan) { snprintf(buf, sizeof buf, "%.40s", g_share.name[0] ? g_share.name : "On"); phone_text(TX_SHARE, buf); } else phone_text(TX_SHARE, "Off");
-        snprintf(status, sizeof status, "%s", M.auth == AUTH_REFUSED ? "Discord refused the token. It takes a bot's token, not an account's." : M.auth == AUTH_OFFLINE ? M.err
-                 : M.auth != AUTH_OK ? " " : M.err[0] ? M.err : g_gw_state == DC_GW_LIVE ? "Live updates on" : refused ? (g_gw_why[0] ? g_gw_why : "Discord refused live updates") : "Live updates connecting\xe2\x80\xa6");
+        row(R_NONE, 0, 0, M.auth == AUTH_OK ? M.me.name : M.auth == AUTH_CHECKING ? "Signing in\xe2\x80\xa6" : M.auth == AUTH_REFUSED ? "Token refused" : M.auth == AUTH_OFFLINE ? "Offline" : "Not signed in",
+            M.auth == AUTH_OK ? "The bot you are signed in as" : M.auth == AUTH_REFUSED ? "It takes a bot's token, not an account's" : M.auth == AUTH_OFFLINE ? "It tries again by itself" : NULL);
+        if (g_setup_on) {
+            row(R_NONE, 0, 1, g_setup_url, "Open this on a phone or PC on this network");
+            snprintf(buf, sizeof buf, "Enter the code %s", g_setup_code); row(R_NONE, 0, 1, buf, "There, with the bot's token");
+        } else if (refused) row(R_NONE, 0, 1, "Switch on Message Content Intent", "discord.com/developers, your app, Bot");
+        if (M.auth != AUTH_OK || refused) row(R_ACT, A_RETRY, 0, "Check again", "Signs in with the token in token.txt");
+        row(R_ACT, A_POSTAS, g_as.on && g_as.name[0], "Post as", g_as.on && g_as.name[0] ? g_as.name : "The bot");
+        row(R_ACT, A_SHARE, g_share.chan != 0, "Share camera photos", !g_share.chan ? "Off" : g_share.name[0] ? g_share.name : "On");
+        if (M.auth == AUTH_OK && !refused) row(R_ACT, A_RETRY, 0, "Check again", "Connects again with the token in token.txt");
+        if (M.auth != AUTH_NONE) row(R_ACT, A_SIGNOUT, 0, "Sign out", "Deletes the bot's token from this console");
+        snprintf(status, sizeof status, "%s", M.auth == AUTH_REFUSED ? "Discord refused the token: it takes a bot's token" : M.auth == AUTH_OFFLINE ? M.err
+                 : M.err[0] ? M.err : M.auth != AUTH_OK ? " " : g_gw_state == DC_GW_LIVE ? "Live updates on" : refused ? (g_gw_why[0] ? g_gw_why : "Discord refused live updates") : "Live updates connecting\xe2\x80\xa6");
     }
     if (LISTP(g_page) && g_sample) {
         for (nrow = 0; nrow < ROWS; ) { char a[48], b[64]; snprintf(a, sizeof a, "Sample row %d", nrow + 1); snprintf(b, sizeof b, nrow % 4 == 1 ? "%d mentions" : "The second line of row %d", nrow + 1); row(R_NONE, 0, nrow % 4 == 1, a, b); }
@@ -1347,7 +1352,7 @@ static void render(void) {   // (g_mu held)
         rows_out(); phone_int(IN_CAN_SEND, g_page == PG_MESSAGES && can);
     }
     phone_int(IN_LIST, LISTP(g_page));
-    { char vl[200]; voice_line(vl, sizeof vl); if (vl[0] && (g_page <= PG_CHANNELS || g_page == PG_VOICE)) snprintf(status, sizeof status, "%s", vl); }
+    { char vl[200]; voice_line(vl, sizeof vl); if (vl[0] && (holds_channels() || g_page == PG_VOICE)) snprintf(status, sizeof status, "%s", vl); }
     phone_text(TX_HEAD, head); phone_text(TX_STATUS, status);
 }
 
@@ -1367,9 +1372,27 @@ static void open_channel(const dc_channel *c) {   // (g_mu held)
     M.chan = *c; dc_free_messages(M.msgs, M.nmsgs); M.msgs = NULL; M.nmsgs = 0; M.msgs_more = 0; M.msgs_st = ST_LOADING; M.err[0] = 0; M.rev++;
     g_off[PG_MESSAGES] = 0; g_want_off = 0;
 }
+static void sign_in(void);
+static void sign_out(void);
+static void post_as(void) {        // Settings: who the messages are posted as
+    pthread_mutex_lock(&g_mu); int on = g_as.on; snow you = g_you; if (on) { g_as.on = 0; M.rev++; } M.err[0] = 0; pthread_mutex_unlock(&g_mu);
+    if (on) as_save(); else if (you) enqueue(J_WHO, 0, 0, NULL);
+    else { g_input = KB_NAME; phone_text_input("Your name on what you post", "", 80); }
+}
+static void share_toggle(void) {   // Settings: the game camera's photos go to the channel last opened, or stop
+    pthread_mutex_lock(&g_mu);
+    if (g_share.chan) g_share.chan = 0;
+    else if (M.chan.id && (M.chan.perms & DC_PERM_SEND) && (M.chan.perms & DC_PERM_ATTACH)) {
+        g_share.chan = M.chan.id; g_share.seen = time(NULL); M.err[0] = 0;
+        snprintf(g_share.name, sizeof g_share.name, "%s%.40s", M.chan.type == DC_CH_DM || M.chan.type == DC_CH_GROUP ? "" : "#", M.chan.name);
+    } else snprintf(M.err, sizeof M.err, "Open the channel to share to first, then come back here");
+    M.rev++;
+    pthread_mutex_unlock(&g_mu);
+    share_save();
+}
 static void on_row(int i) {   // Cross on row i
     if (i < 0 || i >= nrow) return;
-    int kind = g_rows[i].kind, idx = g_rows[i].idx, go = -1; snow a = 0, b = 0; int jtype = -1, gate = -1, find = 0, vols = 0; char text[128] = "";
+    int kind = g_rows[i].kind, idx = g_rows[i].idx, go = -1; snow a = 0, b = 0; int jtype = -1, gate = -1, find = 0, vols = 0, set = -1; char text[128] = "";
     pthread_mutex_lock(&g_mu);
     switch (kind) {
     case R_GUILD: if (idx < M.nguilds) {
@@ -1392,6 +1415,7 @@ static void on_row(int i) {   // Cross on row i
             vols = 1;
         }
         else if (idx == A_DM && g_person.user) { jtype = J_OPENDM; a = g_person.user; snprintf(text, sizeof text, "%s", g_person.name); M.err[0] = 0; }
+        else if (idx == A_POSTAS || idx == A_SHARE || idx == A_RETRY || idx == A_SIGNOUT) set = idx;   // Settings (below: they take g_mu)
         break;
     case R_VMEMBER: if (idx < g_nvm && g_vm[idx].user) {
         g_person.user = g_vm[idx].user; snprintf(g_person.name, sizeof g_person.name, "%s", g_vm[idx].name[0] ? g_vm[idx].name : "Someone"); M.err[0] = 0; go = PG_PERSON; } break;
@@ -1407,6 +1431,7 @@ static void on_row(int i) {   // Cross on row i
     M.rev++;
     pthread_mutex_unlock(&g_mu);
     g_redraw = 1;
+    if (set == A_POSTAS) post_as(); else if (set == A_SHARE) share_toggle(); else if (set == A_RETRY) sign_in(); else if (set == A_SIGNOUT) sign_out();
     if (gate >= 0) file_save("gate.txt", gate ? "1" : "");
     if (vols) vol_save();
     if (jtype >= 0) enqueue(jtype, a, b, text[0] ? text : NULL);
@@ -1517,7 +1542,7 @@ static void setup_sync(int auth) {   // (main loop) start or stop it with what's
         setup_cb cb = {setup_submit, setup_status}; int port = 0; char code[5], ip[64];
         if (setup_start(&cb, NULL, &port, code)) return;
         if (setup_local_ip(ip, sizeof ip)) snprintf(ip, sizeof ip, "<this console's address>");
-        snprintf(g_setup_line, sizeof g_setup_line, "On a phone or PC on this network, open~n~http://%s:%d~n~and enter the code %s", ip, port, code);
+        snprintf(g_setup_url, sizeof g_setup_url, "http://%s:%d", ip, port); snprintf(g_setup_code, sizeof g_setup_code, "%s", code);
         g_setup_on = 1; g_redraw = 1; phone_log("sign-in page up on port %d", port);
     }
 }
@@ -1549,6 +1574,38 @@ static void prefs_load(void) {
     pthread_mutex_unlock(&g_mu);
 }
 
+// Up to 1.0 the package was called "discord". The first start under the new name takes the sign-in and the settings
+// over from the old folder, tells the old app to leave, and some seconds later removes what is left of it. Only a folder
+// that is Fruitcord's (its app.json says so), and only when everything in it that matters made it across.
+char g_old_dir[300];               // (the tests set it)
+double g_old_gone_at;
+void old_move_in(void) {
+    static const char *KEEP[] = {"token.txt", "you.txt", "dms.txt", "quick.txt", "postas.txt", "share.txt", "gate.txt", "volume.txt", "cmd.txt", "nomic"};
+    char a[420], b[420], j[2048] = ""; struct stat st; int moved = 0, failed = 0;
+    if (!g_old_dir[0]) {
+        const char *d = phone_dir(), *base = strrchr(d, '/'); if (!base || strcmp(base + 1, "fruitcord")) return;
+        snprintf(g_old_dir, sizeof g_old_dir, "%.*s/discord", (int)(base - d), d);
+    }
+    snprintf(a, sizeof a, "%s/app.json", g_old_dir); FILE *f = fopen(a, "r"); if (!f) return;
+    j[fread(j, 1, sizeof j - 1, f)] = 0; fclose(f);
+    if (!strstr(j, "\"name\": \"Fruitcord\"")) return;
+    snprintf(a, sizeof a, "%s/stop", g_old_dir); if ((f = fopen(a, "w"))) fclose(f);
+    for (size_t i = 0; i < sizeof KEEP / sizeof KEEP[0]; i++) {
+        snprintf(a, sizeof a, "%s/%s", g_old_dir, KEEP[i]); file_path(b, sizeof b, KEEP[i]);
+        if (stat(a, &st) || !stat(b, &st)) continue;   // (not there, or this folder has its own)
+        if (rename(a, b)) failed++; else moved++;
+    }
+    phone_log("the old package (discord): %d files moved in%s", moved, failed ? ", some could not be: its folder stays" : "");
+    if (!failed) g_old_gone_at = mono_now() + 4;
+}
+void old_remove(void) {
+    char p[560]; struct dirent *e; g_old_gone_at = 0;
+    DIR *d = opendir(g_old_dir); if (!d) return;
+    while ((e = readdir(d))) if (strcmp(e->d_name, ".") && strcmp(e->d_name, "..")) { snprintf(p, sizeof p, "%s/%s", g_old_dir, e->d_name); unlink(p); }
+    closedir(d);
+    phone_log("the old package (discord): %s", rmdir(g_old_dir) ? "its folder could not be removed" : "removed");
+}
+
 static void draw(void) { if (g_redraw || M.rev != g_drawn_rev) { g_drawn_rev = M.rev; g_redraw = 0; render(); } }   // (g_mu held)
 
 void app_init(void) {
@@ -1558,11 +1615,13 @@ void app_init(void) {
     if (pthread_create(&t, &at, toaster, NULL)) phone_log("no toast thread");
     pthread_attr_destroy(&at);
     { static const uint8_t dark[3] = {24, 26, 32}; dc_pic_pack(dark, 1, 1, g_pic_blank); }
+    old_move_in();
     prefs_load();
     sign_in();
 }
 
 void app_tick(double now) {
+    if (g_old_gone_at && mono_now() >= g_old_gone_at) old_remove();
     if (phone_trigger("retry")) sign_in();
     if (phone_trigger("probe")) enqueue(J_PROBE, 0, 0, NULL);
     if (phone_trigger("mictest")) enqueue(J_MIC, 0, 0, NULL);
@@ -1670,23 +1729,5 @@ void app_event(int ev) {
         pthread_mutex_unlock(&g_mu);
         if (msg) { enqueue(J_PIC, chan, msg, NULL); phone_page(PG_PICTURE); }
     }
-    else if (ev == EV_DC_POSTAS) {                 // Settings: who the messages are posted as
-        pthread_mutex_lock(&g_mu); int on = g_as.on; snow you = g_you; if (on) { g_as.on = 0; M.rev++; } M.err[0] = 0; pthread_mutex_unlock(&g_mu);
-        if (on) as_save(); else if (you) enqueue(J_WHO, 0, 0, NULL);
-        else { g_input = KB_NAME; phone_text_input("Your name on what you post", "", 80); }
-    }
-    else if (ev == EV_DC_SHARE) {                  // Settings: the game camera's photos go to the channel last opened, or stop
-        pthread_mutex_lock(&g_mu);
-        if (g_share.chan) g_share.chan = 0;
-        else if (M.chan.id && (M.chan.perms & DC_PERM_SEND) && (M.chan.perms & DC_PERM_ATTACH)) {
-            g_share.chan = M.chan.id; g_share.seen = time(NULL); M.err[0] = 0;
-            snprintf(g_share.name, sizeof g_share.name, "%s%.40s", M.chan.type == DC_CH_DM || M.chan.type == DC_CH_GROUP ? "" : "#", M.chan.name);
-        } else snprintf(M.err, sizeof M.err, "Open the channel to share to first, then come back here");
-        M.rev++;
-        pthread_mutex_unlock(&g_mu);
-        share_save();
-    }
-    else if (ev == EV_DC_RETRY) sign_in();
-    else if (ev == EV_DC_SIGNOUT) sign_out();
     pthread_mutex_lock(&g_mu); draw(); pthread_mutex_unlock(&g_mu);
 }

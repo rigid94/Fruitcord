@@ -1,25 +1,23 @@
 #!/usr/bin/env python3
 """Fruitcord: an unofficial Discord client for the GTA VI phone (FruitBasket app, see docs/apps.md), in FruitBasket's
-look (phonekit.look). It signs in as a bot. Pages (app.c PG_*): 0 Servers and 1 Direct Messages (the tab bar), 2 a
-server's channels, 3 a channel's messages, 4 the voice channel the bot is in, 5 its soundboard, 6 quick replies, 7 reactions,
-8 people found in a server, 9 one message in full, 10 Settings (sign in / out), 11 a message's picture. Pages 0-8
-(LIST_PAGES) are the same screen: ROWS focusable rows under multi-line texts that app.c fills for the page on screen (the way apps/mvfg and
+look (phonekit.look). It signs in as a bot. Pages (app.c PG_*): 0 Servers, 1 Direct Messages and 2 Settings (the tab bar),
+3 a server's channels, 4 a channel's messages, 5 the voice channel the bot is in, 6 its soundboard, 7 quick replies,
+8 reactions, 9 people found in a server, 10 a person in the voice channel, 11 one message in full, 12 its picture, 13 About.
+Pages 0-10 (LIST_PAGES) are the same screen: ROWS focusable rows under multi-line texts that app.c fills for the page on screen (the way apps/mvfg and
 FruitBasket's own lists do it; not ui.list_view: FruitBasket 0.2.9's list rows went dead or stayed off for whole game
 sessions).
 
 Values (set by app.c):
-  TEXT(0) what's open (the server, the channel): the nav bar's title on pages 2 and 3
+  TEXT(0) what's open (the server, the channel): the nav bar's title on the channels, messages and voice pages
   TEXT(1) the status line (loading, errors, where the other rows are): pinned over the tab bar on the list pages (in the
-          page it scrolls away: the list keeps the focused row in view), in the page on 4 and 5
+          page it scrolls away: the list keeps the focused row in view), in the page on the message and picture pages
   the list pages: the texts of ROW_TEXTS hold the rows, ROWS_PER to a text, a row three lines (its title, a gray second
              line, a blank one: "~n~ ~n~" between rows)
-  TEXT(2) page 4: who wrote the message and when; page 5: how to sign in. TEXT(4)..(8) page 4: the text, in five pieces
-  TEXT(9) page 5: the bot
-  INT(0)  1 while the bot may write in the open channel (page 3: Write a message shows; page 4: Reply is gray otherwise)
+  the message page: TEXT(2) who wrote it and when, TEXT(4)..(8) its text, in five pieces
+  INT(0)  1 while the bot may write in the open channel (messages: Write a message shows; a message: Reply is gray otherwise)
   INT(1)  the list pages: the rows filled (1..ROWS; the rows past it are hidden)
   INT(2)  1 on the list pages (Left / Right on a row page the list)
-  INT(4)  page 10: 1 while the message is the bot's own (Edit, Delete)   INT(5)  page 10: 1 while it has a picture
-  page 11: TEXT(4) who messages are posted as, TEXT(5) where camera photos share themselves to"""
+  INT(4)  a message: 1 while it is the bot's own (Edit, Delete)   INT(5)  a message: 1 while it has a picture"""
 import os, sys
 sys.path.insert(0, os.path.join(os.environ.get('FRUITBASKET') or
                                 os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'FruitBasket'), 'sdk', 'layout'))
@@ -33,31 +31,39 @@ ROW_H = 3 * LINE               # a row: title, second line, a blank line (texts 
 ROW_TEXTS = (2, 4, 5, 6, 7, 8, 9)   # (not 3: the game cuts that one short)
 ROWS_PER = 3                   # rows to a text (a text is 511 bytes: app.c cuts a row to fit)
 ROWS = len(ROW_TEXTS) * ROWS_PER    # app.c ROWS
-PG_SERVERS, PG_DMS, PG_CHANNELS, PG_MESSAGES, PG_VOICE, PG_SOUNDS, PG_QUICK, PG_REACT, PG_MEMBERS, PG_PERSON, PG_MESSAGE, PG_SETTINGS, PG_PICTURE = range(13)
+PG_SERVERS, PG_DMS, PG_SETTINGS, PG_CHANNELS, PG_MESSAGES, PG_VOICE, PG_SOUNDS, PG_QUICK, PG_REACT, PG_MEMBERS, PG_PERSON, PG_MESSAGE, PG_PICTURE, PG_ABOUT = range(14)
 LIST_PAGES = tuple(range(PG_SERVERS, PG_PERSON + 1))   # (a screen shared by pages: a run of them)
 TITLES = {PG_SERVERS: 'Servers', PG_DMS: 'Direct Messages', PG_CHANNELS: 'Channels', PG_MESSAGES: 'Messages',
           PG_MESSAGE: 'Message', PG_SETTINGS: 'Settings', PG_VOICE: 'Voice', PG_SOUNDS: 'Soundboard', PG_QUICK: 'Quick reply',
-          PG_REACT: 'React', PG_MEMBERS: 'People', PG_PERSON: 'In the channel', PG_PICTURE: 'Picture'}
-TABS = [('Servers', 'apps'), ('Messages', 'home')]
+          PG_REACT: 'React', PG_MEMBERS: 'People', PG_PERSON: 'In the channel', PG_PICTURE: 'Picture', PG_ABOUT: 'About'}
+TABS = [('Servers', 'apps'), ('Messages', 'home'), ('Settings', 'sliders')]   # (pages 0, 1, 2: L1 / R1 go through the first pages)
 # Circle: a message -> its channel -> the server's channels -> Servers (from a DM app.c goes on to Direct Messages)
-PARENT = {PG_CHANNELS: PG_SERVERS, PG_MESSAGES: PG_CHANNELS, PG_MESSAGE: PG_MESSAGES, PG_SETTINGS: UP, PG_VOICE: PG_CHANNELS,
+PARENT = {PG_CHANNELS: PG_SERVERS, PG_MESSAGES: PG_CHANNELS, PG_MESSAGE: PG_MESSAGES, PG_ABOUT: UP, PG_VOICE: PG_CHANNELS,
           PG_SOUNDS: PG_VOICE, PG_QUICK: PG_MESSAGES, PG_REACT: PG_MESSAGE, PG_MEMBERS: PG_CHANNELS, PG_PERSON: PG_VOICE, PG_PICTURE: PG_MESSAGE}
 
-app = App(name='Fruitcord', slug='discord', glyph='APP_ICON_TEXT_MESSENGER_SMALL', icon='icon.png', version='1.0', author='fruitcord',
+VERSION = '1.1'
+app = App(name='Fruitcord', slug='fruitcord', glyph='APP_ICON_TEXT_MESSENGER_SMALL', icon='icon.png', version=VERSION, author='rigid94',
           description='Unofficial Discord client: a bot of yours reads and writes from the phone',
+          # (short lines: the game's text runs wider than the preview's)
+          about=dict(by='by rigid94', links=[('GitHub', 'rigid94/Fruitcord', 'https://github.com/rigid94/Fruitcord')],
+                     sections=[('Version', ['Fruitcord ' + VERSION]),
+                               ('Good to know', ['Unofficial: not made by Discord', 'Signs in as a bot, never as you',
+                                                 'The token stays in token.txt, in its folder', 'Who reads that file can use the bot']),
+                               ('Credits', ['FruitBasket by hadobedo', 'Voice: libdave by Discord, Opus', 'BearSSL by Thomas Pornin', 'stb_image by Sean Barrett'])],
+                     note='Made with FruitBasket SDK'),
           parents=PARENT, **look.app_args(tabs=len(TABS)))
 
 BAR_H = pt(24)                 # the status line over the tab bar
 
 def nav_items():
-    """The nav bar: the page's title (under a server: what's open, TEXT(0)); Settings on the tabs, Back on the pages
+    """The nav bar: the page's title (under a server: what's open, TEXT(0)); About on the tabs, Back on the pages
     under them."""
     n = app.current_page
     if n in (PG_CHANNELS, PG_MESSAGES, PG_VOICE):
         out = [label('TXT_Title', TITLES[n], 'WIDGET_HEADER_TEXT', CENTER(W - 2 * pt(70)), color=look.INK, size=44, halign='CENTER',
                      binding=bind_text(TEXT(0)), ellipsis=True)]
     else: out = [label('TXT_Title', TITLES.get(n, app.name), 'WIDGET_HEADER_TEXT', CENTER(), color=look.INK, size=44)]
-    if n in (PG_SERVERS, PG_DMS): out.append(look.bar_button(app, 'Settings', 'Settings', page_link(PG_SETTINGS, n), right=True))
+    if n < len(TABS): out.append(look.bar_button(app, 'About', 'About', page_link(PG_ABOUT, n), right=True))
     elif n in PARENT:
         out.append(look.bar_button(app, 'Back', 'Back', [focusable(), selectable(UP if PARENT[n] == UP else goto(PARENT[n]))], chevron=True))
     return out
@@ -111,13 +117,15 @@ def write_cell():
                  LP(), padding=0, behaviors=[nav(None)])
 
 def list_page():
-    """Pages 0-3: Write a message, the rows (one copy: the same on all four)."""
+    """The list pages: Write a message, the rows (one copy: the same on all of them)."""
     return stack('STACK_List', [write_cell(), rows()], LP(), padding=0)
 
 @app.screen
 def servers(): return list_page()
 @app.page(PG_DMS)
 def dms(): return list_page()
+@app.page(PG_SETTINGS)
+def settings(): return list_page()
 @app.page(PG_CHANNELS)
 def channels(): return list_page()
 @app.page(PG_MESSAGES)
@@ -157,28 +165,8 @@ def message():
                                look.cell('ROW_Delete', 'Delete', text_color=look.RED, ev='DC_DELETE', sep=False, enabled=INT(4))]),
     ], LP(), padding=0)
 
-SETUP = ('Fruitcord is not made by Discord. It signs in as a bot you make at discord.com/developers, never as your own '
-         'account. The bot\'s token is kept in the file token.txt in /data/fruitbasket/apps/discord/ on the console: '
-         'anyone who reads that file can use the bot. If it gets out, reset the token on the bot\'s page.~n~~n~'
-         'You can also put the token in that file yourself and press Check again.')
-
-@app.page(PG_SETTINGS)
-def settings():
-    return stack('STACK_Settings', [
-        look.section('TXT_AccountTitle', 'Account'),
-        look.group('Account', [
-            look.cell('ROW_Account', 'Signed in as', value_binding=bind_text(TEXT(9)), focus=False),
-            look.cell('ROW_Retry', 'Check again', text_color=look.LINK, ev='DC_RETRY'),
-            look.cell('ROW_SignOut', 'Sign out', text_color=look.RED, ev='DC_SIGNOUT', sep=False)]),
-        line('TXT_SetStatus', 1, pt(13), look.GRAY, (X, pt(8), 0, 0), wrap=True),
-        look.section('TXT_OptionsTitle', 'Options'),
-        look.group('Options', [
-            look.cell('ROW_PostAs', 'Post as', value_binding=bind_text(TEXT(4)), ev='DC_POSTAS'),
-            look.cell('ROW_Share', 'Share camera photos', value_binding=bind_text(TEXT(5)), ev='DC_SHARE', sep=False)]),
-        look.section('TXT_SetupTitle', 'Signing in'),
-        line('TXT_SetupLine', 2, pt(15), look.INK, (X, 0, 0, pt(10)), wrap=True, rich=True),
-        label('TXT_Setup', SETUP, 'WIDGET_SUBHEADER_TEXT', LP(W - 2 * X, ha='HALIGN_LEFT', m=(X, 0, 0, pt(12))), color=look.GRAY, size=pt(13), wrap=True, rich=True),
-    ], LP(), padding=0)
+@app.page(PG_ABOUT)
+def about(): return look.about(app)
 
 @app.page(PG_PICTURE)
 def picture_page():
@@ -190,6 +178,14 @@ def picture_page():
         line('TXT_PicStatus', 1, pt(13), look.GRAY, (X, pt(10), 0, pt(8)), ellipsis=True),
         image('IMG_View', tex, LP(side, side, ha='HALIGN_CENTER')),
     ], LP(), padding=0)
+
+# Sample values for the PC preview (sdk/tools/render.py --state settings, with --int PhoneNav._widgetHeaderText=<page>)
+def _row(a, b, c='GRAY_MID'): return '%s~n~~COLOR_%s~%s~s~' % (a, c, b)
+PREVIEW_STATES = {'settings': {'texts': {
+    TEXT(1): 'Live updates on',
+    TEXT(2): '~n~ ~n~'.join([_row('Fruit Bot', 'The bot you are signed in as'), _row('Post as', 'The bot'), _row('Share camera photos', '#general', 'PHONE_OS_BLUE')]),
+    TEXT(4): '~n~ ~n~'.join([_row('Check again', 'Connects again with the token in token.txt'), _row('Sign out', "Deletes the bot's token from this console")])},
+    'ints': {INT(1): 5, INT(2): 1}}}
 
 if __name__ == '__main__':
     app.main()

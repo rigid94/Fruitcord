@@ -22,7 +22,7 @@ Fruitcord is not made by, endorsed by or connected to Discord Inc.
   - What you write is sent under the bot's name.
   - The Messages tab holds conversations people start with the bot. Your own direct messages are not there.
   - Counts of new messages start when the app starts. Discord keeps no read marks for bots.
-- **The bot's token is its login.** Fruitcord keeps it in plain text at `/data/fruitbasket/apps/discord/token.txt`
+- **The bot's token is its login.** Fruitcord keeps it in plain text at `/data/fruitbasket/apps/fruitcord/token.txt`
   on the console, and a jailbroken PS5 usually runs an FTP server with no password. Anyone on your network can
   read that file and act as the bot. Don't use Fruitcord on a network you share with people you don't trust.
 - To cut it off: Settings > Sign out in the app deletes the file. Reset Token on the bot's page in the Developer
@@ -144,7 +144,10 @@ FruitBasket's own tool:
 
     python sdk/tools/send.py <console ip> fruitcord.elf
 
-It installs into `/data/fruitbasket/apps/discord/` and starts. Fruitcord then shows on the phone's home screen.
+It installs into `/data/fruitbasket/apps/fruitcord/` and starts. Fruitcord then shows on the phone's home screen.
+
+Up to 1.0 the package was called `discord`. The first start of 1.1 or newer moves your sign-in and settings over from
+`/data/fruitbasket/apps/discord/` and removes the old app.
 
 ## Sign in
 
@@ -156,14 +159,14 @@ It installs into `/data/fruitbasket/apps/discord/` and starts. Fruitcord then sh
 The page is only up while Settings is on the phone and nobody is signed in. It is plain HTTP, so the token crosses
 your home network unencrypted: do this at home, not on shared Wi-Fi.
 
-Without the page: put the token, alone, in a text file named `token.txt` in `/data/fruitbasket/apps/discord/` on the
+Without the page: put the token, alone, in a text file named `token.txt` in `/data/fruitbasket/apps/fruitcord/` on the
 console (FTP), then press Settings > Check again. Your user ID goes in `you.txt` the same way.
 
 Never paste your own account's token anywhere, here or elsewhere.
 
 ## When something is wrong
 
-The status line over the tab bar says what happened. The log is `/data/fruitbasket/apps/discord/discord.log`; it
+The status line over the tab bar says what happened. The log is `/data/fruitbasket/apps/fruitcord/fruitcord.log`; it
 never holds the token, names or the text of messages.
 
 | It says | What to do |
@@ -200,7 +203,7 @@ Fruitcord builds against the SDK in FruitBasket's source. Clone it next to this 
     git clone --branch v0.3.0 https://github.com/hadobedo/FruitBasket
 
 (or point `FRUITBASKET` at a clone somewhere else). Then `build.ps1` (Windows, Docker Desktop) or `make` inside the
-image from `Dockerfile`: `make` builds `build/discord.elf`,
+image from `Dockerfile`: `make` builds `build/fruitcord.elf`,
 `make release` the installer (`make dist` names it `fruitcord.elf`, the file attached to a release), `make test` the PC tests (a fake Discord on 127.0.0.1, no bot needed), `make live` the
 checks against Discord's real servers that need no token (TLS and certificates).
 
