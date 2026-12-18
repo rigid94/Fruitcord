@@ -22,7 +22,7 @@ APP_LIBS := build/libbearssl.a $(call vlibs,ps5) -lSceNet -lSceRandom -lc++ -lc+
 # FruitBasket's source (its SDK builds the app): a clone next to this folder, or FRUITBASKET=/path/to/FruitBasket
 FRUITBASKET ?= ../FruitBasket
 ifeq ($(wildcard $(FRUITBASKET)/sdk/app.mk),)
-$(error FruitBasket not found at $(FRUITBASKET): git clone --branch v0.3.0 https://github.com/hadobedo/FruitBasket next to this folder, or set FRUITBASKET=)
+$(error FruitBasket not found at $(FRUITBASKET): git clone --branch v0.3.3 https://github.com/hadobedo/FruitBasket next to this folder, or set FRUITBASKET=)
 endif
 export FRUITBASKET
 # the PC tests (the SDK's own "make test" is for a single test.c: APP_TEST hands the target to the rules below)

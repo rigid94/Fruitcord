@@ -41,7 +41,7 @@ TABS = [('Servers', 'apps'), ('Messages', 'home'), ('Settings', 'sliders')]   # 
 PARENT = {PG_CHANNELS: PG_SERVERS, PG_MESSAGES: PG_CHANNELS, PG_MESSAGE: PG_MESSAGES, PG_ABOUT: UP, PG_VOICE: PG_CHANNELS,
           PG_SOUNDS: PG_VOICE, PG_QUICK: PG_MESSAGES, PG_REACT: PG_MESSAGE, PG_MEMBERS: PG_CHANNELS, PG_PERSON: PG_VOICE, PG_PICTURE: PG_MESSAGE}
 
-VERSION = '1.1'
+VERSION = '1.1.1'
 app = App(name='Fruitcord', slug='fruitcord', glyph='APP_ICON_TEXT_MESSENGER_SMALL', icon='icon.png', version=VERSION, author='rigid94',
           description='Unofficial Discord client: a bot of yours reads and writes from the phone',
           # (short lines: the game's text runs wider than the preview's)
